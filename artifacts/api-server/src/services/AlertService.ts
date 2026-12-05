@@ -1,0 +1,389 @@
+/**
+ * AlertService — 15-minute ntfy report for the dashboard pairs.
+ *
+ * This service is notification-only. It reuses the exact dashboard pipeline
+ * (MarketStructure → TradeSetup → EntryConfidence) and never changes scores,
+ * thresholds or setup status. "Green" is a display filter, not a new signal.
+ *
+ * Request budget: one M15 request per pair (5 total) instead of two, by
+ * aggregating M15 candles into H1 locally. Aggregation was verified against
+ * provider H1 bars (difference was provider rounding only), so the whole
+ * report finishes well inside the 30s cron-job.org timeout and stays far below
+ * the Twelve Data free-plan quota.
+ */
+
+import { timingSafeEqual } from "node:crypto";
+import {
+  analyzeTrendFromCandles,
+  SUPPORTED_PAIRS,
+  type SupportedPair,
+  type TrendDirection,
+} from "./MarketStructureService.js";
+import { calculateConfidence } from "./EntryConfidenceService.js";
+import { buildTradeSetup } from "./TradeSetupService.js";
+import {
+  getCandles,
+  getClosedCandles,
+  PRICE_DECIMALS,
+  TIMEFRAME_MS,
+  type Candle,
+} from "./TwelveDataService.js";
+import { getNewsRisk } from "./NewsService.js";
+import { logger } from "../lib/logger.js";
+
+/** A pair is "green" when both timeframes are trending in the same direction and the score clears this bar. */
+export const GREEN_SCORE_THRESHOLD = 60;
+
+/** 480 M15 bars ≈ 120 hours, enough for ~118 H1 bars after aggregation. */
+const M15_HISTORY = 480;
+
+/** Minimum history needed before the trend detector can be trusted. */
+const MIN_HISTORY = 60;
+
+export const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+const NTFY_BASE_URL = "https://ntfy.sh";
+
+// ─── Candle aggregation ───────────────────────────────────────────────────────
+
+const pad2 = (value: number) => String(value).padStart(2, "0");
+
+const HOUR_MS = 3_600_000;
+
+/**
+ * Build H1 candles from M15 candles.
+ *
+ * Only hours containing exactly the four expected M15 bars are emitted, so a
+ * provider gap never produces a fake partial hourly candle. Candles arrive
+ * normalized as ISO UTC instants (see TwelveDataService.toUtcIso), aligned to
+ * :00/:15/:30/:45, which makes the result identical to a native H1 fetch.
+ */
+export function aggregateH1FromM15(m15: Candle[]): Candle[] {
+  const buckets = new Map<number, Candle[]>();
+  for (const candle of m15) {
+    const ms = Date.parse(candle.datetime);
+    if (!Number.isFinite(ms)) continue;
+    const key = Math.floor(ms / HOUR_MS) * HOUR_MS;
+    const bucket = buckets.get(key) ?? [];
+    bucket.push(candle);
+    buckets.set(key, bucket);
+  }
+
+  const result: Candle[] = [];
+  for (const [keyMs, bars] of buckets) {
+    if (bars.length !== 4) continue;
+    const sorted = [...bars].sort(
+      (a, b) => Date.parse(a.datetime) - Date.parse(b.datetime),
+    );
+    const expected = [0, 15, 30, 45]
+      .map((minute) => new Date(keyMs + minute * 60_000).toISOString())
+      .join("|");
+    const actual = sorted
+      .map((bar) => new Date(Date.parse(bar.datetime)).toISOString())
+      .join("|");
+    if (actual !== expected) continue;
+
+    result.push({
+      datetime: new Date(keyMs).toISOString(),
+      open: sorted[0].open,
+      high: Math.max(...sorted.map((bar) => bar.high)),
+      low: Math.min(...sorted.map((bar) => bar.low)),
+      close: sorted[3].close,
+      volume: sorted.reduce((sum, bar) => sum + bar.volume, 0),
+    });
+  }
+
+  return result.sort((a, b) => a.datetime.localeCompare(b.datetime));
+}
+
+// ─── Time helpers ─────────────────────────────────────────────────────────────
+
+/** Parse a normalized ISO candle timestamp, tolerating the provider's space form. */
+export function parseUtcCandleTime(datetime: string): number {
+  const trimmed = datetime.trim();
+  const hasZone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed);
+  const parsed = Date.parse(hasZone ? trimmed : `${trimmed.replace(" ", "T")}Z`);
+  return Number.isFinite(parsed) ? parsed : Date.now();
+}
+
+function wibDate(value: Date): Date {
+  return new Date(value.getTime() + WIB_OFFSET_MS);
+}
+
+export function formatWibTime(value: Date): string {
+  const wib = wibDate(value);
+  return `${pad2(wib.getUTCHours())}:${pad2(wib.getUTCMinutes())}`;
+}
+
+/** The report window is 17:00–00:59 WIB (the 00:xx hour belongs to the same session). */
+export function isWithinReportWindow(now = new Date()): boolean {
+  const hour = wibDate(now).getUTCHours();
+  return hour >= 17 || hour === 0;
+}
+
+// ─── Pair analysis ────────────────────────────────────────────────────────────
+
+export interface AlertPairResult {
+  pair: SupportedPair;
+  ok: boolean;
+  error?: string;
+  direction: TrendDirection | "NA";
+  score: number;
+  level: string;
+  aligned: boolean;
+  green: boolean;
+  entryPrice?: number;
+  stopLoss?: number;
+  tp2?: number;
+  riskRewardRatio?: number;
+  /** Open time (UTC) of the newest closed M15 candle used for this read. */
+  candleTime?: string;
+}
+
+export function isGreen(aligned: boolean, score: number): boolean {
+  return aligned && score >= GREEN_SCORE_THRESHOLD;
+}
+
+/** Run the dashboard pipeline for one pair, returning a report row instead of throwing. */
+export async function analyzePairForAlert(pair: SupportedPair): Promise<AlertPairResult> {
+  try {
+    const [candlesM15, newsRisk] = await Promise.all([
+      getCandles(pair, "M15", M15_HISTORY),
+      getNewsRisk(pair),
+    ]);
+
+    const closedM15 = getClosedCandles(candlesM15, "M15");
+    const closedH1 = getClosedCandles(aggregateH1FromM15(closedM15), "H1");
+
+    if (closedM15.length < MIN_HISTORY || closedH1.length < MIN_HISTORY) {
+      throw new Error(`Riwayat candle belum cukup (M15 ${closedM15.length}, H1 ${closedH1.length})`);
+    }
+
+    const trendH1 = analyzeTrendFromCandles(closedH1);
+    const trendM15 = analyzeTrendFromCandles(closedM15);
+    const setup = buildTradeSetup(
+      pair,
+      trendH1.direction,
+      closedM15,
+      trendH1.marketState,
+      trendM15.marketState,
+      trendM15.direction,
+    );
+    const confidence = calculateConfidence(
+      pair,
+      trendH1,
+      trendM15,
+      closedM15,
+      setup.riskRewardRatio,
+      newsRisk,
+    );
+
+    return {
+      pair,
+      ok: true,
+      direction: setup.direction,
+      score: confidence.score,
+      level: confidence.level,
+      aligned: confidence.timeframeAligned,
+      green: isGreen(confidence.timeframeAligned, confidence.score),
+      entryPrice: setup.entryPrice,
+      stopLoss: setup.stopLoss,
+      tp2: setup.tp2,
+      riskRewardRatio: setup.riskRewardRatio,
+      candleTime: closedM15[closedM15.length - 1]?.datetime,
+    };
+  } catch (error) {
+    logger.warn({ pair, error }, "Alert analysis failed for pair");
+    return {
+      pair,
+      ok: false,
+      error: error instanceof Error ? error.message : "Gagal mengambil data",
+      direction: "NA",
+      score: 0,
+      level: "Low",
+      aligned: false,
+      green: false,
+    };
+  }
+}
+
+// ─── Report formatting ────────────────────────────────────────────────────────
+
+export interface AlertReport {
+  title: string;
+  body: string;
+  priority: "high" | "default";
+  hasGreen: boolean;
+}
+
+function formatLevel(pair: SupportedPair, value: number | undefined): string {
+  if (value === undefined || !Number.isFinite(value)) return "n/a";
+  const decimals = PRICE_DECIMALS[pair] ?? 5;
+  return value.toFixed(decimals);
+}
+
+export function buildReport(pairs: AlertPairResult[], closedAt: Date): AlertReport {
+  const time = formatWibTime(closedAt);
+  const lines: string[] = [`FX Report — ${time} WIB`, ""];
+  let hasGreen = false;
+
+  for (const row of pairs) {
+    if (!row.ok) {
+      lines.push(`⚪ ${row.pair} n/a`);
+      continue;
+    }
+
+    if (!row.green) {
+      lines.push(`⚪ ${row.pair} ${row.direction} ${row.score}`);
+      continue;
+    }
+
+    hasGreen = true;
+    lines.push(`🟢 ${row.pair} ${row.direction} ${row.score}`);
+    lines.push(
+      `   Entry ${formatLevel(row.pair, row.entryPrice)}` +
+        ` · SL ${formatLevel(row.pair, row.stopLoss)}` +
+        ` · TP2 ${formatLevel(row.pair, row.tp2)}` +
+        ` · RR 1:${row.riskRewardRatio?.toFixed(2) ?? "n/a"}`,
+    );
+  }
+
+  return {
+    title: `FX Report ${time} WIB`,
+    body: lines.join("\n"),
+    priority: hasGreen ? "high" : "default",
+    hasGreen,
+  };
+}
+
+// ─── ntfy delivery ────────────────────────────────────────────────────────────
+
+export function isValidNtfyTopic(topic: string | undefined): topic is string {
+  return typeof topic === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(topic);
+}
+
+export interface NtfyRequest {
+  url: string;
+  init: {
+    method: "POST";
+    headers: Record<string, string>;
+    body: string;
+  };
+}
+
+export function buildNtfyRequest(
+  topic: string,
+  report: AlertReport,
+  dashboardUrl?: string,
+): NtfyRequest {
+  if (!isValidNtfyTopic(topic)) {
+    throw new Error("NTFY_TOPIC tidak valid. Gunakan 8–64 karakter huruf, angka, - atau _.");
+  }
+
+  const headers: Record<string, string> = {
+    Title: report.title,
+    Priority: report.priority,
+    Tags: report.hasGreen ? "green_circle,chart_with_upwards_trend" : "bar_chart",
+  };
+  if (dashboardUrl) headers.Click = dashboardUrl;
+
+  return {
+    url: `${NTFY_BASE_URL}/${topic}`,
+    init: { method: "POST", headers, body: report.body },
+  };
+}
+
+export async function publishNtfy(
+  topic: string,
+  report: AlertReport,
+  dashboardUrl?: string,
+): Promise<void> {
+  const request = buildNtfyRequest(topic, report, dashboardUrl);
+  const response = await fetch(request.url, {
+    ...request.init,
+    signal: AbortSignal.timeout(10_000),
+  });
+
+  if (!response.ok) {
+    const detail = (await response.text()).slice(0, 200);
+    throw new Error(`ntfy HTTP ${response.status}: ${detail}`);
+  }
+}
+
+// ─── Orchestration ────────────────────────────────────────────────────────────
+
+export interface AlertRunResult {
+  generatedAt: string;
+  skipped: boolean;
+  skipReason?: string;
+  dryRun: boolean;
+  sent: boolean;
+  report: AlertReport | null;
+  pairs: AlertPairResult[];
+}
+
+export interface AlertRunOptions {
+  dryRun?: boolean;
+  force?: boolean;
+  topic?: string;
+  dashboardUrl?: string;
+  now?: Date;
+}
+
+export async function runAlertReport(options: AlertRunOptions = {}): Promise<AlertRunResult> {
+  const now = options.now ?? new Date();
+  const dryRun = options.dryRun === true;
+
+  if (!options.force && !isWithinReportWindow(now)) {
+    return {
+      generatedAt: now.toISOString(),
+      skipped: true,
+      skipReason: "Di luar jendela 17:00–00:59 WIB. Gunakan ?force=1 untuk uji manual.",
+      dryRun,
+      sent: false,
+      report: null,
+      pairs: [],
+    };
+  }
+
+  if (!dryRun && !isValidNtfyTopic(options.topic)) {
+    throw new Error("NTFY_TOPIC belum diset atau tidak valid.");
+  }
+
+  const pairs = await Promise.all(SUPPORTED_PAIRS.map((pair) => analyzePairForAlert(pair)));
+
+  const newestCandle = pairs
+    .filter((row) => row.ok && row.candleTime)
+    .map((row) => row.candleTime as string)
+    .sort()
+    .at(-1);
+  const closedAt = newestCandle
+    ? new Date(parseUtcCandleTime(newestCandle) + TIMEFRAME_MS.M15)
+    : now;
+
+  const report = buildReport(pairs, closedAt);
+
+  if (!dryRun) {
+    await publishNtfy(options.topic as string, report, options.dashboardUrl);
+  }
+
+  return {
+    generatedAt: now.toISOString(),
+    skipped: false,
+    dryRun,
+    sent: !dryRun,
+    report,
+    pairs,
+  };
+}
+
+// ─── Auth ─────────────────────────────────────────────────────────────────────
+
+/** Constant-time token comparison; a missing or empty token never matches. */
+export function isValidAlertToken(provided: string | undefined, expected: string | undefined): boolean {
+  if (!provided || !expected) return false;
+  const a = Buffer.from(provided);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
