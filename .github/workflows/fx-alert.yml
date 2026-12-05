@@ -1,0 +1,44 @@
+name: FX report (15 minutes)
+
+# WIB = UTC+7, so the Jakarta evening session maps to UTC morning/afternoon.
+#   17:03–23:48 WIB  ->  10:03–16:48 UTC
+#   00:03 WIB        ->  17:03 UTC (previous day)
+on:
+  schedule:
+    - cron: "3,18,33,48 10-16 * * *"
+    - cron: "3 17 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Run even outside the 17:00–00:59 WIB window (sends a real notification)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: fx-alert-report
+  cancel-in-progress: false
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Call alert endpoint
+        env:
+          ALERT_TOKEN: ${{ secrets.ALERT_TOKEN }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          if [ -z "$ALERT_TOKEN" ]; then
+            echo "::error::ALERT_TOKEN secret is not set"
+            exit 1
+          fi
+
+          URL="https://engineforex.vercel.app/api/alerts/report"
+          if [ "$FORCE" = "true" ]; then
+            URL="$URL?force=1"
+          fi
+
+          curl --silent --show-error --fail-with-body \
+            --max-time 90 \
+            -H "Authorization: Bearer $ALERT_TOKEN" \
+            "$URL"
