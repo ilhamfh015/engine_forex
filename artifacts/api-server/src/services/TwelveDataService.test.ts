@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseTwelveDataCandles, toUtcIso } from "./TwelveDataService.js";
+import {
+  getClosedCandles,
+  nextCandleBoundary,
+  parseTwelveDataCandles,
+  toUtcIso,
+  type Candle,
+} from "./TwelveDataService.js";
 
 const validValues = [
   { datetime: "2026-11-09 10:15:00", open: "1.1010", high: "1.1020", low: "1.1000", close: "1.1015" },
@@ -46,4 +52,57 @@ test("pins provider candle timestamps to explicit UTC", () => {
   assert.equal(toUtcIso("2026-11-09T13:15:00+11:00"), "2026-11-09T02:15:00.000Z");
   assert.equal(toUtcIso("2026-11-09T10:15:00Z"), "2026-11-09T10:15:00.000Z");
   assert.throws(() => toUtcIso("not-a-time"), /invalid candle timestamp/i);
+});
+
+const candleAt = (datetime: string): Candle => ({
+  datetime,
+  open: 1,
+  high: 2,
+  low: 0.5,
+  close: 1.5,
+  volume: 0,
+});
+
+test("keeps the newest candle once its close time has passed", () => {
+  const candles = [
+    candleAt("2026-11-09T10:00:00.000Z"),
+    candleAt("2026-11-09T10:15:00.000Z"),
+  ];
+
+  // 10:15 bar closes at 10:30; before then it is still forming.
+  assert.equal(
+    getClosedCandles(candles, "M15", Date.parse("2026-11-09T10:29:59.000Z")).length,
+    1,
+  );
+  assert.equal(
+    getClosedCandles(candles, "M15", Date.parse("2026-11-09T10:30:00.000Z")).length,
+    2,
+  );
+});
+
+test("legacy getClosedCandles callers still drop the newest bar", () => {
+  const candles = [
+    candleAt("2026-11-09T10:00:00.000Z"),
+    candleAt("2026-11-09T10:15:00.000Z"),
+  ];
+
+  assert.equal(getClosedCandles(candles).length, 1);
+});
+
+test("cache expiry lands on the next candle close plus publish buffer", () => {
+  const at = (value: string) => Date.parse(value);
+
+  assert.equal(
+    nextCandleBoundary("M15", at("2026-11-09T10:07:00.000Z")),
+    at("2026-11-09T10:15:05.000Z"),
+  );
+  // Exactly on a boundary still points at the following close.
+  assert.equal(
+    nextCandleBoundary("M15", at("2026-11-09T10:15:05.000Z")),
+    at("2026-11-09T10:30:05.000Z"),
+  );
+  assert.equal(
+    nextCandleBoundary("H1", at("2026-11-09T10:07:00.000Z")),
+    at("2026-11-09T11:00:05.000Z"),
+  );
 });

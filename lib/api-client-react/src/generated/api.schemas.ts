@@ -384,3 +384,10 @@ export interface PairSummary {
   timestamp: string;
 }
 
+export type GetAnalysisParams = {
+/**
+ * Bypass the candle and headline caches to force a fresh read
+ */
+refresh?: boolean;
+};
+

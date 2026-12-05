@@ -35,20 +35,24 @@ router.get("/analysis/:pair", async (req: Request, res: Response) => {
   }
 
   const { pair } = parsed.data;
+  // The manual "refresh" button asks for a live read; scheduled refreshes use
+  // the candle-boundary cache. `refresh` is optional so the normal path and the
+  // generated API client both stay compatible.
+  const forceRefresh = req.query.refresh === "1" || req.query.refresh === "true";
 
   try {
     // 1. Fetch live candles for both timeframes in parallel (cached per TTL)
     //    100 candles gives enough warm-up for EMA50 and confirmed swing structure.
     const [candlesH1, candlesM15, newsRisk] = await Promise.all([
-      getCandles(pair, "H1", 100),
-      getCandles(pair, "M15", 100),
-      getNewsRisk(pair),
+      getCandles(pair, "H1", 100, { bypassCache: forceRefresh }),
+      getCandles(pair, "M15", 100, { bypassCache: forceRefresh }),
+      getNewsRisk(pair, { bypassCache: forceRefresh }),
     ]);
 
     // 2. Analyze only closed candles. Twelve Data may include the currently
     //    forming candle, which must never create a confirmed trend signal.
-    const closedH1 = getClosedCandles(candlesH1);
-    const closedM15 = getClosedCandles(candlesM15);
+    const closedH1 = getClosedCandles(candlesH1, "H1");
+    const closedM15 = getClosedCandles(candlesM15, "M15");
     const trendH1 = analyzeTrendFromCandles(closedH1);
     const trendM15 = analyzeTrendFromCandles(closedM15);
 
@@ -211,8 +215,8 @@ router.get("/analysis/pairs/summary", async (req: Request, res: Response) => {
         getCandles(pair, "M15", 100),
         getNewsRisk(pair),
       ]);
-      const closedH1 = getClosedCandles(candlesH1);
-      const closedM15 = getClosedCandles(candlesM15);
+      const closedH1 = getClosedCandles(candlesH1, "H1");
+      const closedM15 = getClosedCandles(candlesM15, "M15");
       const trendH1 = analyzeTrendFromCandles(closedH1);
       const trendM15 = analyzeTrendFromCandles(closedM15);
       const tradeSetup = buildTradeSetup(

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import { AlertTriangle, Clock3, WifiOff } from 'lucide-react';
@@ -14,8 +14,10 @@ import { OverviewBar } from '@/components/OverviewBar';
 import { DashboardSkeleton } from '@/components/DashboardSkeleton';
 import { Button } from '@/components/ui/button';
 import { useNow } from '@/hooks/use-now';
+import { useSessionAutoRefresh } from '@/hooks/use-session-auto-refresh';
 import { candleFreshness, formatDuration, formatPrice, formatWib, marketKind } from '@/lib/format';
 import {
+  getAnalysis,
   useGetAnalysis,
   getGetAnalysisQueryKey,
   useGetAllPairsSummary,
@@ -26,40 +28,65 @@ type Pair = 'EURUSD' | 'GBPUSD' | 'USDJPY' | 'XAUUSD' | 'BTCUSD';
 
 export default function Dashboard() {
   const [selectedPair, setSelectedPair] = useState<Pair>('EURUSD');
+  const [isManualRefreshing, setIsManualRefreshing] = useState(false);
+  const [manualError, setManualError] = useState(false);
   const queryClient = useQueryClient();
   const now = useNow();
+
+  const autoRefresh = useCallback(() => {
+    queryClient.invalidateQueries({ queryKey: getGetAnalysisQueryKey(selectedPair) });
+    queryClient.invalidateQueries({ queryKey: getGetAllPairsSummaryQueryKey() });
+  }, [queryClient, selectedPair]);
+
+  const { cooldownUntil, beginManualRefresh } = useSessionAutoRefresh(autoRefresh);
 
   const {
     data: analysis,
     isLoading: isLoadingAnalysis,
     isFetching: isFetchingAnalysis,
     error: analysisError,
-    dataUpdatedAt,
-  } = useGetAnalysis(selectedPair, {
+  } = useGetAnalysis(selectedPair, undefined, {
     query: {
       queryKey: getGetAnalysisQueryKey(selectedPair),
       enabled: !!selectedPair,
-      refetchInterval: 60000, // Auto-refresh every 60s
+      // Refreshes are driven by useSessionAutoRefresh so they land on candle
+      // closes inside the 17:00–00:00 WIB window and stop outside it.
+      staleTime: 15 * 60 * 1000,
+      refetchOnWindowFocus: false,
     },
   });
 
   const { data: allPairs } = useGetAllPairsSummary({
     query: {
       queryKey: getGetAllPairsSummaryQueryKey(),
-      // The pair overview uses the same 15m/60m Twelve Data cache. Do not
-      // refetch it every minute or it creates an unnecessary API burst.
+      // The overview shares the same candle cache and is refreshed by the
+      // scheduled auto-refresh together with the selected pair.
       enabled: !!analysis,
       staleTime: 15 * 60 * 1000,
-      refetchInterval: 15 * 60 * 1000,
+      refetchOnWindowFocus: false,
     },
   });
 
-  const handleRefresh = () => {
-    queryClient.invalidateQueries({ queryKey: getGetAnalysisQueryKey(selectedPair) });
-    queryClient.invalidateQueries({ queryKey: getGetAllPairsSummaryQueryKey() });
-  };
+  const handleManualRefresh = useCallback(async () => {
+    if (!beginManualRefresh()) return;
+    setManualError(false);
+    setIsManualRefreshing(true);
+    try {
+      // `refresh: true` bypasses the server-side candle and headline caches.
+      await queryClient.fetchQuery({
+        queryKey: getGetAnalysisQueryKey(selectedPair),
+        queryFn: ({ signal }) => getAnalysis(selectedPair, { refresh: true }, { signal }),
+        staleTime: 0,
+      });
+    } catch {
+      setManualError(true);
+    } finally {
+      setIsManualRefreshing(false);
+    }
+  }, [beginManualRefresh, queryClient, selectedPair]);
 
   const handlePairChange = (pair: string) => {
+    setManualError(false);
     setSelectedPair(pair as Pair);
   };
 
@@ -67,7 +94,7 @@ export default function Dashboard() {
     return <DashboardSkeleton />;
   }
 
-  if (!analysis && analysisError) {
+  if (!analysis && (analysisError || manualError)) {
     return (
       <div className="flex min-h-screen w-full items-center justify-center bg-background px-4">
         <div className="panel w-full max-w-md p-6 text-center">
@@ -78,7 +105,7 @@ export default function Dashboard() {
           <p className="mt-1.5 text-sm text-muted-foreground">
             Data pasar tidak bisa diambil saat ini. Periksa koneksi atau kunci API, lalu coba lagi.
           </p>
-          <Button onClick={handleRefresh} className="mt-5">
+          <Button onClick={handleManualRefresh} className="mt-5">
             Coba lagi
           </Button>
         </div>
@@ -112,15 +139,15 @@ export default function Dashboard() {
       <Header
         selectedPair={selectedPair}
         onPairChange={handlePairChange}
-        onRefresh={handleRefresh}
-        isRefreshing={isFetchingAnalysis}
+        onRefresh={handleManualRefresh}
+        isRefreshing={isFetchingAnalysis || isManualRefreshing}
         lastUpdate={analysis.timestamp}
-        dataUpdatedAt={dataUpdatedAt}
+        cooldownUntil={cooldownUntil}
         pairSummaries={allPairs}
       />
 
       <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
-        {analysisError && (
+        {(analysisError || manualError) && (
           <div
             role="alert"
             className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm"
@@ -130,7 +157,7 @@ export default function Dashboard() {
               Refresh gagal. Yang tampil adalah analisa terakhir yang berhasil — periksa kesegaran data sebelum dipakai.
             </span>
             <button
-              onClick={handleRefresh}
+              onClick={handleManualRefresh}
               className="font-semibold text-primary underline-offset-4 hover:underline"
             >
               Coba lagi

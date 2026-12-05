@@ -4,8 +4,9 @@
  * Fetches OHLCV candle data from the Twelve Data REST API.
  * Provides shared technical-analysis utilities used by all services.
  *
- * Cache TTLs (free-plan 800 req/day limit):
- *   H1  → 60 min   M15 → 15 min
+ * Cache entries expire just after the next candle close (H1 at the hour, M15
+ * at :00/:15/:30/:45) rather than a fixed TTL from fetch time, so the API never
+ * serves a bar older than the most recent closed one.
  *
  * Rate limiter: max 7 req/min (under the 8 req/min free limit).
  * In-flight deduplication: concurrent callers for same key share one fetch.
@@ -60,10 +61,24 @@ const INTERVAL_MAP: Record<"H1" | "M15", string> = {
   M15: "15min",
 };
 
-const CACHE_TTL_MS: Record<"H1" | "M15", number> = {
+/** Candle duration per timeframe, used for cache expiry and closed-candle checks. */
+export const TIMEFRAME_MS: Record<"H1" | "M15", number> = {
   H1: 60 * 60 * 1000,
   M15: 15 * 60 * 1000,
 };
+
+/** Give the provider a few seconds to publish a freshly closed candle. */
+const CANDLE_PUBLISH_BUFFER_MS = 5_000;
+
+/**
+ * Expiry for a cache entry: the next candle close plus a small publish buffer.
+ * A fetch made at 10:07 (M15) is valid until 10:15:05, not 10:22, so the
+ * dashboard never serves a bar older than the most recent close.
+ */
+export function nextCandleBoundary(timeframe: "H1" | "M15", now = Date.now()): number {
+  const step = TIMEFRAME_MS[timeframe];
+  return Math.floor(now / step) * step + step + CANDLE_PUBLISH_BUFFER_MS;
+}
 
 interface CacheEntry { candles: Candle[]; expiresAt: number }
 const cache = new Map<string, CacheEntry>();
@@ -93,10 +108,13 @@ export async function getCandles(
   pair: string,
   timeframe: "H1" | "M15",
   count = 100,
+  options: { bypassCache?: boolean } = {},
 ): Promise<Candle[]> {
   const key = `${pair}-${timeframe}-${count}`;
-  const cached = cache.get(key);
-  if (cached && Date.now() < cached.expiresAt) return cached.candles;
+  if (!options.bypassCache) {
+    const cached = cache.get(key);
+    if (cached && Date.now() < cached.expiresAt) return cached.candles;
+  }
   const existing = inFlight.get(key);
   if (existing) return existing;
   const p = fetchFromApi(pair, timeframe, count, key);
@@ -150,7 +168,7 @@ async function fetchFromApi(
     datetime: toUtcIso(candle.datetime),
   }));
 
-  cache.set(cacheKey, { candles, expiresAt: Date.now() + CACHE_TTL_MS[timeframe] });
+  cache.set(cacheKey, { candles, expiresAt: nextCandleBoundary(timeframe) });
   return candles;
 }
 
@@ -346,9 +364,25 @@ export function calcADX(candles: Candle[], period = 14): number {
   return calcDMI(candles, period).adx;
 }
 
-/** The newest Twelve Data candle can still be forming; exclude it for signals. */
-export function getClosedCandles(candles: Candle[]): Candle[] {
-  return candles.length > 1 ? candles.slice(0, -1) : candles;
+/**
+ * Drop the newest candle only while it is still forming. A candle that has
+ * already closed is valid signal input, even when it is the newest entry.
+ *
+ * Callers that replay historical data can omit `timeframe` to keep the legacy
+ * "always drop the last bar" behaviour.
+ */
+export function getClosedCandles(
+  candles: Candle[],
+  timeframe?: "H1" | "M15",
+  now = Date.now(),
+): Candle[] {
+  if (candles.length <= 1) return candles;
+  if (!timeframe) return candles.slice(0, -1);
+  const lastOpen = Date.parse(candles[candles.length - 1].datetime);
+  if (Number.isFinite(lastOpen) && lastOpen + TIMEFRAME_MS[timeframe] <= now) {
+    return candles;
+  }
+  return candles.slice(0, -1);
 }
 
 export interface SwingPoint {

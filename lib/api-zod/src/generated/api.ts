@@ -25,6 +25,10 @@ export const GetAnalysisParams = zod.object({
   "pair": zod.enum(['EURUSD', 'GBPUSD', 'USDJPY', 'XAUUSD', 'BTCUSD']).describe('Currency pair to analyze')
 })
 
+export const GetAnalysisQueryParams = zod.object({
+  "refresh": zod.coerce.boolean().optional().describe('Bypass the candle and headline caches to force a fresh read')
+})
+
 export const GetAnalysisResponse = zod.object({
   "pair": zod.string().describe('Currency pair identifier'),
   "timestamp": zod.coerce.date().describe('Time when the analysis was generated'),

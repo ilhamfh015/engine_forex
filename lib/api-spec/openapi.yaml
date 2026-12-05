@@ -43,6 +43,12 @@ paths:
             type: string
             enum: [EURUSD, GBPUSD, USDJPY, XAUUSD, BTCUSD]
           description: Currency pair to analyze
+        - name: refresh
+          in: query
+          required: false
+          schema:
+            type: boolean
+          description: Bypass the candle and headline caches to force a fresh read
       responses:
         "200":
           description: Market analysis result

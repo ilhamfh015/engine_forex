@@ -327,9 +327,14 @@ export function buildNewsRiskFromSources(
   };
 }
 
-export async function getNewsRisk(pair: string): Promise<NewsRisk> {
-  const cached = newsCache.get(pair);
-  if (cached && Date.now() < cached.expiresAt) return cached.value;
+export async function getNewsRisk(
+  pair: string,
+  options: { bypassCache?: boolean } = {},
+): Promise<NewsRisk> {
+  if (!options.bypassCache) {
+    const cached = newsCache.get(pair);
+    if (cached && Date.now() < cached.expiresAt) return cached.value;
+  }
   const existing = inFlight.get(pair);
   if (existing) return existing;
 

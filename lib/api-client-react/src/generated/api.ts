@@ -18,6 +18,7 @@ import type {
 import type {
   AnalysisSnapshot,
   ErrorResponse,
+  GetAnalysisParams,
   HealthStatus,
   MarketAnalysis,
   PairSummary
@@ -128,21 +129,30 @@ export function useHealthCheck<TData = Awaited<ReturnType<typeof healthCheck>>, 
 
 
 
-export const getGetAnalysisUrl = (pair: 'EURUSD' | 'GBPUSD' | 'USDJPY' | 'XAUUSD' | 'BTCUSD',) => {
+export const getGetAnalysisUrl = (pair: 'EURUSD' | 'GBPUSD' | 'USDJPY' | 'XAUUSD' | 'BTCUSD',
+    params?: GetAnalysisParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/api/analysis/${pair}`
+  return stringifiedParams.length > 0 ? `/api/analysis/${pair}?${stringifiedParams}` : `/api/analysis/${pair}`
 }
 
 /**
  * Returns trend H1, trend M15, entry confidence, checklist, and market summary
  * @summary Get full market analysis for a currency pair
  */
-export const getAnalysis = async (pair: 'EURUSD' | 'GBPUSD' | 'USDJPY' | 'XAUUSD' | 'BTCUSD', options?: Parameters<typeof customFetch>[1]): Promise<MarketAnalysis> => {
+export const getAnalysis = async (pair: 'EURUSD' | 'GBPUSD' | 'USDJPY' | 'XAUUSD' | 'BTCUSD',
+    params?: GetAnalysisParams, options?: Parameters<typeof customFetch>[1]): Promise<MarketAnalysis> => {
 
-  return customFetch<MarketAnalysis>(getGetAnalysisUrl(pair),
+  return customFetch<MarketAnalysis>(getGetAnalysisUrl(pair,params),
   {
     ...options,
     method: 'GET'
@@ -155,23 +165,25 @@ export const getAnalysis = async (pair: 'EURUSD' | 'GBPUSD' | 'USDJPY' | 'XAUUSD
 
 
 
-export const getGetAnalysisQueryKey = (pair: 'EURUSD' | 'GBPUSD' | 'USDJPY' | 'XAUUSD' | 'BTCUSD',) => {
+export const getGetAnalysisQueryKey = (pair: 'EURUSD' | 'GBPUSD' | 'USDJPY' | 'XAUUSD' | 'BTCUSD',
+    params?: GetAnalysisParams,) => {
     return [
-    `/api/analysis/${pair}`
+    `/api/analysis/${pair}`, ...(params ? [params] : [])
     ] as const;
     }
 
 
-export const getGetAnalysisQueryOptions = <TData = Awaited<ReturnType<typeof getAnalysis>>, TError = ErrorType<ErrorResponse>>(pair: 'EURUSD' | 'GBPUSD' | 'USDJPY' | 'XAUUSD' | 'BTCUSD', options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAnalysis>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetAnalysisQueryOptions = <TData = Awaited<ReturnType<typeof getAnalysis>>, TError = ErrorType<ErrorResponse>>(pair: 'EURUSD' | 'GBPUSD' | 'USDJPY' | 'XAUUSD' | 'BTCUSD',
+    params?: GetAnalysisParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAnalysis>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getGetAnalysisQueryKey(pair);
+  const queryKey =  queryOptions?.queryKey ?? getGetAnalysisQueryKey(pair,params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAnalysis>>> = ({ signal }) => getAnalysis(pair, { signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAnalysis>>> = ({ signal }) => getAnalysis(pair,params, { signal, ...requestOptions });
 
 
 
@@ -189,11 +201,12 @@ export type GetAnalysisQueryError = ErrorType<ErrorResponse>
  */
 
 export function useGetAnalysis<TData = Awaited<ReturnType<typeof getAnalysis>>, TError = ErrorType<ErrorResponse>>(
- pair: 'EURUSD' | 'GBPUSD' | 'USDJPY' | 'XAUUSD' | 'BTCUSD', options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAnalysis>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+ pair: 'EURUSD' | 'GBPUSD' | 'USDJPY' | 'XAUUSD' | 'BTCUSD',
+    params?: GetAnalysisParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAnalysis>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
-  const queryOptions = getGetAnalysisQueryOptions(pair,options)
+  const queryOptions = getGetAnalysisQueryOptions(pair,params,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 

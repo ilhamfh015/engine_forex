@@ -15,6 +15,7 @@ export * from './checklistItem';
 export * from './economicEvent';
 export * from './economicEventImpact';
 export * from './errorResponse';
+export * from './getAnalysisParams';
 export * from './healthStatus';
 export * from './marketAnalysis';
 export * from './marketAnalysisConfidenceLevel';

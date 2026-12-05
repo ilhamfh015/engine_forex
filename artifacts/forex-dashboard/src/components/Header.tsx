@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { BarChart2, Printer, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import { CANDLE_STEP_MS, candleProgress, formatCountdown, isAutoWindow, nextAutoRefreshAt } from '@/lib/candle-clock';
 import type { PairSummary } from '@workspace/api-client-react';
 
 interface HeaderProps {
@@ -10,13 +11,11 @@ interface HeaderProps {
   onRefresh: () => void;
   isRefreshing: boolean;
   lastUpdate: string | null;
-  dataUpdatedAt?: number;
+  cooldownUntil?: number;
   pairSummaries?: PairSummary[];
 }
 
 const PAIRS = ['EURUSD', 'GBPUSD', 'USDJPY', 'XAUUSD', 'BTCUSD'];
-
-const AUTO_REFRESH_MS = 60_000;
 
 const EDGE_FADE_LEFT = {
   backgroundImage: 'linear-gradient(to right, hsl(var(--background)), hsl(var(--background) / 0.85), transparent)',
@@ -42,7 +41,7 @@ export function Header({
   onRefresh,
   isRefreshing,
   lastUpdate,
-  dataUpdatedAt,
+  cooldownUntil,
   pairSummaries,
 }: HeaderProps) {
   const [now, setNow] = useState(() => Date.now());
@@ -52,9 +51,11 @@ export function Header({
     return () => window.clearInterval(timer);
   }, []);
 
-  const elapsed = dataUpdatedAt ? Math.max(0, now - dataUpdatedAt) : 0;
-  const secondsLeft = Math.max(0, Math.ceil((AUTO_REFRESH_MS - elapsed) / 1000));
-  const progress = Math.min(100, Math.max(0, (elapsed / AUTO_REFRESH_MS) * 100));
+  const autoActive = isAutoWindow(now) && nextAutoRefreshAt(now) - now <= CANDLE_STEP_MS;
+  const secondsLeft = autoActive ? Math.max(0, Math.ceil((nextAutoRefreshAt(now) - now) / 1000)) : 0;
+  const cooldownLeft = Math.max(0, Math.ceil(((cooldownUntil ?? 0) - now) / 1000));
+  const progress = candleProgress(now) * 100;
+  const refreshDisabled = isRefreshing || cooldownLeft > 0;
 
   const biasByPair = new Map(pairSummaries?.map((summary) => [summary.pair, summary.bias]) ?? []);
 
@@ -80,10 +81,18 @@ export function Header({
           <div className="flex items-center gap-2 sm:gap-3">
             <div className="hidden text-right leading-tight sm:block">
               <p className="text-[10px] uppercase tracking-[0.12em] text-muted-foreground">Analisa dibuat</p>
-              <p className="num text-xs font-medium text-foreground" data-testid="text-last-update">
+              <p
+                className="num text-xs font-medium text-foreground"
+                data-testid="text-last-update"
+                title={
+                  autoActive
+                    ? 'Auto-refresh tiap candle M15 close (17:00–00:00 WIB)'
+                    : 'Auto-refresh berhenti di luar 17:00–00:00 WIB. Gunakan tombol Perbarui.'
+                }
+              >
                 {formatClock(lastUpdate)}
                 <span className="ml-1.5 text-muted-foreground">
-                  · {isRefreshing ? 'memuat' : `${secondsLeft}s`}
+                  · {isRefreshing ? 'memuat' : autoActive ? formatCountdown(secondsLeft) : 'auto nonaktif'}
                 </span>
               </p>
             </div>
@@ -105,14 +114,21 @@ export function Header({
 
             <Button
               onClick={onRefresh}
-              disabled={isRefreshing}
+              disabled={refreshDisabled}
               size="sm"
               variant="outline"
               className="h-9 gap-2 border-border/80 bg-card/60 print:hidden"
               data-testid="button-refresh"
+              title={
+                cooldownLeft > 0
+                  ? `Tunggu ${cooldownLeft}s sebelum refresh lagi`
+                  : 'Minta data terbaru sekarang'
+              }
             >
               <RefreshCw className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} />
-              <span className="hidden sm:inline">Perbarui</span>
+              <span className="hidden sm:inline">
+                {cooldownLeft > 0 ? `${cooldownLeft}s` : 'Perbarui'}
+              </span>
             </Button>
           </div>
         </div>
