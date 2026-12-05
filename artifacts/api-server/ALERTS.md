@@ -67,8 +67,14 @@ Create two jobs, both with timezone **Asia/Jakarta**:
 
 | Job | Cron | URL |
 | --- | --- | --- |
-| Evening | `6,21,36,51 17-23 * * *` | `https://<your-app>/api/alerts/report?token=<ALERT_TOKEN>` |
-| Midnight | `6 0 * * *` | `https://<your-app>/api/alerts/report?token=<ALERT_TOKEN>` |
+| Evening | `6,21,36,51 17-23 * * *` | `https://<your-app>/api/alerts/report` |
+| Midnight | `6 0 * * *` | `https://<your-app>/api/alerts/report` |
+
+Add a custom header to both jobs so the secret never appears in URLs or logs:
+
+```
+Authorization: Bearer <ALERT_TOKEN>
+```
 
 Why minute `6`: the M15 candle closes at :00/:15/:30/:45 and the provider needs a
 few seconds to publish it. Minute `6` also clears the dashboard's own refresh
