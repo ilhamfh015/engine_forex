@@ -40,6 +40,13 @@ const M15_HISTORY = 480;
 /** Minimum history needed before the trend detector can be trusted. */
 const MIN_HISTORY = 60;
 
+/**
+ * Hard per-pair budget. The Twelve Data limiter can queue a request for up to
+ * a minute when the dashboard and the report overlap; without this cap the
+ * whole report could outlive cron-job.org's 30s request timeout.
+ */
+export const PAIR_TIMEOUT_MS = 20_000;
+
 export const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
 
 const NTFY_BASE_URL = "https://ntfy.sh";
@@ -144,54 +151,27 @@ export function isGreen(aligned: boolean, score: number): boolean {
   return aligned && score >= GREEN_SCORE_THRESHOLD;
 }
 
+/** Resolve with the promise, or reject once `ms` elapses. Keeps callers bounded. */
+export function withTimeout<T>(promise: Promise<T>, ms: number, label = "operation"): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${label} timeout after ${ms}ms`)), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
 /** Run the dashboard pipeline for one pair, returning a report row instead of throwing. */
 export async function analyzePairForAlert(pair: SupportedPair): Promise<AlertPairResult> {
   try {
-    const [candlesM15, newsRisk] = await Promise.all([
-      getCandles(pair, "M15", M15_HISTORY),
-      getNewsRisk(pair),
-    ]);
-
-    const closedM15 = getClosedCandles(candlesM15, "M15");
-    const closedH1 = getClosedCandles(aggregateH1FromM15(closedM15), "H1");
-
-    if (closedM15.length < MIN_HISTORY || closedH1.length < MIN_HISTORY) {
-      throw new Error(`Riwayat candle belum cukup (M15 ${closedM15.length}, H1 ${closedH1.length})`);
-    }
-
-    const trendH1 = analyzeTrendFromCandles(closedH1);
-    const trendM15 = analyzeTrendFromCandles(closedM15);
-    const setup = buildTradeSetup(
-      pair,
-      trendH1.direction,
-      closedM15,
-      trendH1.marketState,
-      trendM15.marketState,
-      trendM15.direction,
-    );
-    const confidence = calculateConfidence(
-      pair,
-      trendH1,
-      trendM15,
-      closedM15,
-      setup.riskRewardRatio,
-      newsRisk,
-    );
-
-    return {
-      pair,
-      ok: true,
-      direction: setup.direction,
-      score: confidence.score,
-      level: confidence.level,
-      aligned: confidence.timeframeAligned,
-      green: isGreen(confidence.timeframeAligned, confidence.score),
-      entryPrice: setup.entryPrice,
-      stopLoss: setup.stopLoss,
-      tp2: setup.tp2,
-      riskRewardRatio: setup.riskRewardRatio,
-      candleTime: closedM15[closedM15.length - 1]?.datetime,
-    };
+    return await withTimeout(analyzePairNow(pair), PAIR_TIMEOUT_MS, pair);
   } catch (error) {
     logger.warn({ pair, error }, "Alert analysis failed for pair");
     return {
@@ -205,6 +185,54 @@ export async function analyzePairForAlert(pair: SupportedPair): Promise<AlertPai
       green: false,
     };
   }
+}
+
+async function analyzePairNow(pair: SupportedPair): Promise<AlertPairResult> {
+  const [candlesM15, newsRisk] = await Promise.all([
+    getCandles(pair, "M15", M15_HISTORY),
+    getNewsRisk(pair),
+  ]);
+
+  const closedM15 = getClosedCandles(candlesM15, "M15");
+  const closedH1 = getClosedCandles(aggregateH1FromM15(closedM15), "H1");
+
+  if (closedM15.length < MIN_HISTORY || closedH1.length < MIN_HISTORY) {
+    throw new Error(`Riwayat candle belum cukup (M15 ${closedM15.length}, H1 ${closedH1.length})`);
+  }
+
+  const trendH1 = analyzeTrendFromCandles(closedH1);
+  const trendM15 = analyzeTrendFromCandles(closedM15);
+  const setup = buildTradeSetup(
+    pair,
+    trendH1.direction,
+    closedM15,
+    trendH1.marketState,
+    trendM15.marketState,
+    trendM15.direction,
+  );
+  const confidence = calculateConfidence(
+    pair,
+    trendH1,
+    trendM15,
+    closedM15,
+    setup.riskRewardRatio,
+    newsRisk,
+  );
+
+  return {
+    pair,
+    ok: true,
+    direction: setup.direction,
+    score: confidence.score,
+    level: confidence.level,
+    aligned: confidence.timeframeAligned,
+    green: isGreen(confidence.timeframeAligned, confidence.score),
+    entryPrice: setup.entryPrice,
+    stopLoss: setup.stopLoss,
+    tp2: setup.tp2,
+    riskRewardRatio: setup.riskRewardRatio,
+    candleTime: closedM15[closedM15.length - 1]?.datetime,
+  };
 }
 
 // ─── Report formatting ────────────────────────────────────────────────────────

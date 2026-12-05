@@ -67,8 +67,8 @@ Create two jobs, both with timezone **Asia/Jakarta**:
 
 | Job | Cron | URL |
 | --- | --- | --- |
-| Evening | `6,21,36,51 17-23 * * *` | `https://<your-app>/api/alerts/report` |
-| Midnight | `6 0 * * *` | `https://<your-app>/api/alerts/report` |
+| Evening | `3,18,33,48 17-23 * * *` | `https://<your-app>/api/alerts/report` |
+| Midnight | `3 0 * * *` | `https://<your-app>/api/alerts/report` |
 
 Add a custom header to both jobs so the secret never appears in URLs or logs:
 
@@ -76,10 +76,12 @@ Add a custom header to both jobs so the secret never appears in URLs or logs:
 Authorization: Bearer <ALERT_TOKEN>
 ```
 
-Why minute `6`: the M15 candle closes at :00/:15/:30/:45 and the provider needs a
-few seconds to publish it. Minute `6` also clears the dashboard's own refresh
-burst at :05, which matters because both share the Twelve Data rate limit
-(7 requests/minute).
+Why minute `3`: the M15 candle closes at :00/:15/:30/:45 and the dashboard
+refreshes at :05. That refresh uses 10 Twelve Data requests, and because the
+shared limiter allows 7 per minute its last requests only start at :01:05. A
+report at :03 runs after that burst with a clean request budget. The service
+also caps each pair at 20 seconds, so it can never approach cron-job.org's 30s
+timeout even if the dashboard is refreshing at the same time.
 
 cron-job.org closes requests after 30 seconds. That is fine here; a cold report
 takes about 5–10 seconds.

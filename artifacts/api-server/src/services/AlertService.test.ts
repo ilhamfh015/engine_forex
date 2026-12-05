@@ -12,6 +12,7 @@ import {
   isWithinReportWindow,
   parseUtcCandleTime,
   runAlertReport,
+  withTimeout,
   type AlertPairResult,
 } from "./AlertService.js";
 import type { Candle } from "./TwelveDataService.js";
@@ -205,4 +206,15 @@ test("runAlertReport skips outside the window without touching the network", asy
   assert.equal(result.sent, false);
   assert.equal(result.report, null);
   assert.equal(result.pairs.length, 0);
+});
+
+test("withTimeout resolves work that finishes in time", async () => {
+  assert.equal(await withTimeout(Promise.resolve(7), 1_000), 7);
+});
+
+test("withTimeout rejects work that overruns the budget", async () => {
+  await assert.rejects(
+    withTimeout(new Promise<number>(() => {}), 10, "EURUSD"),
+    /EURUSD timeout after 10ms/,
+  );
 });
