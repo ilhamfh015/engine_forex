@@ -148,7 +148,7 @@ test("parseUtcCandleTime accepts ISO and provider space formats", () => {
   assert.equal(space, Date.parse("2026-12-05T12:00:00.000Z"));
 });
 
-test("isWithinReportWindow covers 17:00–00:59 WIB and nothing else", () => {
+test("isWithinReportWindow covers 17:00–00:14 WIB and nothing else", () => {
   // 10:00 UTC = 17:00 WIB
   assert.equal(isWithinReportWindow(new Date("2026-12-05T10:00:00Z")), true);
   // 09:59 UTC = 16:59 WIB
@@ -157,6 +157,10 @@ test("isWithinReportWindow covers 17:00–00:59 WIB and nothing else", () => {
   assert.equal(isWithinReportWindow(new Date("2026-12-05T16:59:00Z")), true);
   // 17:00 UTC = 00:00 WIB next day
   assert.equal(isWithinReportWindow(new Date("2026-12-05T17:00:00Z")), true);
+  // 17:14 UTC = 00:14 WIB next day (delayed midnight report still allowed)
+  assert.equal(isWithinReportWindow(new Date("2026-12-05T17:14:00Z")), true);
+  // 17:15 UTC = 00:15 WIB next day
+  assert.equal(isWithinReportWindow(new Date("2026-12-05T17:15:00Z")), false);
   // 18:00 UTC = 01:00 WIB next day
   assert.equal(isWithinReportWindow(new Date("2026-12-05T18:00:00Z")), false);
 });

@@ -33,7 +33,7 @@ GET /api/alerts/report?token=<ALERT_TOKEN>
 | --- | --- |
 | `token` | Required. `ALERT_TOKEN` value. May also be sent as `Authorization: Bearer <token>`. |
 | `dryRun=1` | Compute and return the report without sending it to ntfy. |
-| `force=1` | Run outside the 17:00–00:59 WIB window (for testing). |
+| `force=1` | Run outside the 17:00–00:14 WIB window (for testing). |
 
 The endpoint runs 5 M15 fetches (one per pair) and derives H1 locally from M15,
 so it finishes in roughly 5–10 seconds cold and is not affected by the
@@ -61,30 +61,89 @@ Topics on `ntfy.sh` are public in the sense that anyone who knows the exact
 name can subscribe. Use a long random name and do not share it. The free tier
 allows 250 messages/day; this report uses about 29.
 
-## Scheduling (cron-job.org, free)
+## Scheduling (Google Apps Script, free)
 
-Create two jobs, both with timezone **Asia/Jakarta**:
+GitHub Actions' `schedule` trigger never fired for this repository (zero
+scheduled runs in 16 hours, while manual runs worked), so the timer lives in
+Google Apps Script instead. The GitHub workflow is kept for manual tests only.
 
-| Job | Cron | URL |
-| --- | --- | --- |
-| Evening | `3,18,33,48 17-23 * * *` | `https://<your-app>/api/alerts/report` |
-| Midnight | `3 0 * * *` | `https://<your-app>/api/alerts/report` |
+1. Open <https://script.google.com> and click **New project**.
+2. Replace the sample code with the script below, and replace
+   `PASTE_TOKEN_HERE` with the `ALERT_TOKEN` value.
+3. Save (Ctrl+S). In the function dropdown pick `installSchedule`, then click
+   **Run**. On the first run Google asks for permission: **Review permissions →
+   Advanced → Go to … (unsafe) → Allow**. "Unsafe" only means the script is not
+   published in the add-on store; it is your own script talking to your own
+   endpoint.
+4. That is the whole setup. The run schedules a one-time starter job for the
+   next safe minute, and the starter installs the 15-minute timer.
 
-Add a custom header to both jobs so the secret never appears in URLs or logs:
+```javascript
+const ENDPOINT = "https://engineforex.vercel.app/api/alerts/report";
+const TOKEN = "PASTE_TOKEN_HERE";
 
+function callEndpoint(query) {
+  try {
+    const res = UrlFetchApp.fetch(ENDPOINT + (query || ""), {
+      method: "get",
+      headers: { Authorization: "Bearer " + TOKEN },
+      muteHttpExceptions: true,
+    });
+    Logger.log("%s %s", res.getResponseCode(), res.getContentText().slice(0, 500));
+    return res;
+  } catch (err) {
+    Logger.log("Request failed: %s", err);
+  }
+}
+
+/** Runs every 15 minutes. Outside 17:00–00:14 WIB the endpoint answers skipped. */
+function sendAlertReport() {
+  callEndpoint("");
+}
+
+/** Sends one real report right now, even outside the session (for testing). */
+function sendTest() {
+  callEndpoint("?force=1");
+}
+
+/** Created automatically at :08/:23/:38/:53; starts the recurring timer. */
+function startRecurring() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger("sendAlertReport").timeBased().everyMinutes(15).create();
+  Logger.log("15-minute trigger created at %s", new Date());
+}
+
+/** Run this once to install (or repair) the schedule. */
+function installSchedule() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    ScriptApp.deleteTrigger(t);
+  });
+  const now = new Date();
+  const target = new Date(now.getTime());
+  target.setSeconds(0, 0);
+  target.setMinutes(target.getMinutes() + 1);
+  while ([8, 23, 38, 53].indexOf(target.getMinutes()) === -1) {
+    target.setMinutes(target.getMinutes() + 1);
+  }
+  ScriptApp.newTrigger("startRecurring").timeBased().after(target - now).create();
+  Logger.log("Timer will start at %s", target);
+}
 ```
-Authorization: Bearer <ALERT_TOKEN>
-```
 
-Why minute `3`: the M15 candle closes at :00/:15/:30/:45 and the dashboard
-refreshes at :05. That refresh uses 10 Twelve Data requests, and because the
-shared limiter allows 7 per minute its last requests only start at :01:05. A
-report at :03 runs after that burst with a clean request budget. The service
-also caps each pair at 20 seconds, so it can never approach cron-job.org's 30s
-timeout even if the dashboard is refreshing at the same time.
+Why minute `:08` and not `:03`: the dashboard refreshes at :05 of every quarter
+hour. That refresh sends 10 Twelve Data requests, and because the shared limiter
+allows 7 per minute, its last requests only leave at about :01:05. A report at
+:08 runs 6 minutes later with a completely clean request budget, so the two jobs
+never compete for the 8 requests/minute plan limit. Google starts a 15-minute
+trigger a little late sometimes (up to ~5 minutes), which is why the window
+stays open until 00:14 WIB and why the install step aligns to a safe minute
+instead of trusting the exact minute.
 
-cron-job.org closes requests after 30 seconds. That is fine here; a cold report
-takes about 5–10 seconds.
+The same schedule runs every day, including weekends, because XAUUSD and BTCUSD
+still move then. Outside 17:00–00:14 WIB the endpoint returns
+`skipped: true` before touching Twelve Data, so the extra calls cost nothing.
 
 ## Verify before enabling the schedule
 

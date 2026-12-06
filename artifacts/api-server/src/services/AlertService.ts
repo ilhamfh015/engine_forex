@@ -122,10 +122,18 @@ export function formatWibTime(value: Date): string {
   return `${pad2(wib.getUTCHours())}:${pad2(wib.getUTCMinutes())}`;
 }
 
-/** The report window is 17:00–00:59 WIB (the 00:xx hour belongs to the same session). */
+/**
+ * The report window is 17:00–00:14 WIB. The 00:00 candle is the last one of the
+ * session; the minutes after 00:14 belong to the next day and stay silent, so a
+ * plain "every 15 minutes" scheduler produces exactly one report after midnight.
+ * The 5-minute tail absorbs trigger delay: Google Apps Script can start a job a
+ * few minutes late and the midnight report must still be sent.
+ */
 export function isWithinReportWindow(now = new Date()): boolean {
-  const hour = wibDate(now).getUTCHours();
-  return hour >= 17 || hour === 0;
+  const wib = wibDate(now);
+  const hour = wib.getUTCHours();
+  if (hour >= 17) return true;
+  return hour === 0 && wib.getUTCMinutes() < 15;
 }
 
 // ─── Pair analysis ────────────────────────────────────────────────────────────
@@ -366,7 +374,7 @@ export async function runAlertReport(options: AlertRunOptions = {}): Promise<Ale
     return {
       generatedAt: now.toISOString(),
       skipped: true,
-      skipReason: "Di luar jendela 17:00–00:59 WIB. Gunakan ?force=1 untuk uji manual.",
+      skipReason: "Di luar jendela 17:00–00:14 WIB. Gunakan ?force=1 untuk uji manual.",
       dryRun,
       sent: false,
       report: null,

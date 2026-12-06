@@ -1,16 +1,13 @@
-name: FX report (15 minutes)
+name: FX report (manual test)
 
-# WIB = UTC+7, so the Jakarta evening session maps to UTC morning/afternoon.
-#   17:03–23:48 WIB  ->  10:03–16:48 UTC
-#   00:03 WIB        ->  17:03 UTC (previous day)
+# The timer lives in Google Apps Script. GitHub's scheduled trigger never fired
+# for this repository, so keeping it here would only risk duplicate reports.
+# This workflow stays for manual tests only.
 on:
-  schedule:
-    - cron: "3,18,33,48 10-16 * * *"
-    - cron: "3 17 * * *"
   workflow_dispatch:
     inputs:
       force:
-        description: "Run even outside the 17:00–00:59 WIB window (sends a real notification)"
+        description: "Run even outside the 17:00–00:09 WIB window (sends a real notification)"
         type: boolean
         default: false
 
