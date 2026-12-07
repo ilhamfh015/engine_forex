@@ -7,7 +7,6 @@
  *
  * Symbol mapping follows TradingView's symbol convention:
  *   FX pairs  → FX:EURUSD
- *   Gold      → TVC:GOLD
  *   BTC/USD   → BINANCE:BTCUSDT
  */
 
@@ -22,7 +21,6 @@ const SYMBOL_MAP: Record<string, string> = {
   EURUSD: "FX:EURUSD",
   GBPUSD: "FX:GBPUSD",
   USDJPY: "FX:USDJPY",
-  XAUUSD: "TVC:GOLD",
   BTCUSD: "BINANCE:BTCUSDT",
 };
 

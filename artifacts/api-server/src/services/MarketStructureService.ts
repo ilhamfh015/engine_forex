@@ -44,7 +44,7 @@ export interface TrendData {
   candleTime: string;
 }
 
-export const SUPPORTED_PAIRS = ["EURUSD", "GBPUSD", "USDJPY", "XAUUSD", "BTCUSD"] as const;
+export const SUPPORTED_PAIRS = ["EURUSD", "GBPUSD", "USDJPY", "BTCUSD"] as const;
 export type SupportedPair = (typeof SUPPORTED_PAIRS)[number];
 
 const MAX_ANALYSIS_CANDLES = 100;
@@ -79,7 +79,7 @@ export function analyzeTrendFromCandles(candles: Candle[]): TrendData {
   const emaFast = emaFastSeries[n - 1];
   const emaSlow = emaSlowSeries[n - 1];
   const slopeIndex = Math.max(0, n - 6);
-  // Normalize EMA slopes by ATR so the same thresholds work for FX, gold,
+  // Normalize EMA slopes by ATR so the same thresholds work for FX,
   // JPY pairs, and crypto instead of using instrument-specific raw prices.
   const fastSlopeAtr = atr > 0 ? (emaFast - emaFastSeries[slopeIndex]) / atr : 0;
   const slowSlopeAtr = atr > 0 ? (emaSlow - emaSlowSeries[slopeIndex]) / atr : 0;

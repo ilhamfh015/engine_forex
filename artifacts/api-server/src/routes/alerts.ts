@@ -10,6 +10,7 @@
  */
 import { Router, type IRouter, type Request, type Response } from "express";
 import { isValidAlertToken, isValidNtfyTopic, runAlertReport } from "../services/AlertService.js";
+import { readNotificationHistory } from "../services/NotificationHistoryService.js";
 
 const router: IRouter = Router();
 
@@ -65,5 +66,28 @@ async function handleAlertReport(req: Request, res: Response): Promise<void> {
 
 router.get("/alerts/report", handleAlertReport);
 router.post("/alerts/report", handleAlertReport);
+
+function readLimit(value: unknown): number {
+  const parsed = typeof value === "string" ? Number(value) : Number.NaN;
+  return Number.isFinite(parsed) ? Math.max(1, Math.min(500, Math.floor(parsed))) : 50;
+}
+
+async function handleNotificationHistory(req: Request, res: Response): Promise<void> {
+  const expectedToken = process.env.ALERT_TOKEN;
+  if (!expectedToken) {
+    res.status(503).json({ error: "ALERT_TOKEN is not configured." });
+    return;
+  }
+
+  if (!isValidAlertToken(readToken(req), expectedToken)) {
+    res.status(401).json({ error: "Invalid alert token." });
+    return;
+  }
+
+  const entries = await readNotificationHistory(readLimit(req.query.limit));
+  res.status(200).json({ entries });
+}
+
+router.get("/alerts/history", handleNotificationHistory);
 
 export default router;

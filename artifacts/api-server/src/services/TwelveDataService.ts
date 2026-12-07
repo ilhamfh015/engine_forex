@@ -34,7 +34,6 @@ export const PAIR_TO_SYMBOL: Record<string, string> = {
   EURUSD: "EUR/USD",
   GBPUSD: "GBP/USD",
   USDJPY: "USD/JPY",
-  XAUUSD: "XAU/USD",
   BTCUSD: "BTC/USD",
 };
 
@@ -43,7 +42,6 @@ export const PIP_SIZE: Record<string, number> = {
   EURUSD: 0.0001,
   GBPUSD: 0.0001,
   USDJPY: 0.01,
-  XAUUSD: 0.01,
   BTCUSD: 1.0,
 };
 
@@ -52,7 +50,6 @@ export const PRICE_DECIMALS: Record<string, number> = {
   EURUSD: 5,
   GBPUSD: 5,
   USDJPY: 3,
-  XAUUSD: 2,
   BTCUSD: 0,
 };
 

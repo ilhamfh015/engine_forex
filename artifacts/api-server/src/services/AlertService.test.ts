@@ -121,14 +121,14 @@ test("buildReport marks green rows with levels and others with direction + score
     closedAt,
   );
 
-  assert.equal(report.title, "FX Report 19:00 WIB");
+  assert.equal(report.title, "PAIR SIGNAL");
   assert.equal(report.priority, "high");
   assert.equal(report.hasGreen, true);
-  assert.match(report.body, /^FX Report — 19:00 WIB/);
-  assert.match(report.body, /🟢 EURUSD · BUY · Total 72\n   Tren 80 · Kualitas entry 58/);
+  assert.match(report.body, /^PAIR SIGNAL/);
+  assert.match(report.body, /EURUSD · BUY\nTren: 80 \| Entry: 58 \| Total: 72/);
   assert.match(report.body, /Entry 1\.08500 · SL 1\.08200 · TP2 1\.09100 · RR 1:2\.00/);
-  assert.match(report.body, /⚪ GBPUSD · SELL · Total 55\n   Tren 80 · Kualitas entry 58/);
-  assert.match(report.body, /⚪ USDJPY n\/a/);
+  assert.match(report.body, /GBPUSD · SELL\nTren: 80 \| Entry: 58 \| Total: 55/);
+  assert.match(report.body, /USDJPY n\/a/);
 });
 
 function event(
@@ -178,7 +178,7 @@ test("buildReport warns on a green pair when impactful news is still upcoming", 
     [event("2026-12-05T12:30:00Z", "USD", "CPI m/m", "HIGH")],
   );
 
-  assert.match(report.body, /🟢 EURUSD · BUY · Total 72 · ⛔ 19:30 USD/);
+  assert.match(report.body, /EURUSD · BUY · ⛔ 19:30 USD/);
 });
 
 test("buildReport prefers the next HIGH event over an earlier MEDIUM one", () => {
@@ -195,7 +195,7 @@ test("buildReport prefers the next HIGH event over an earlier MEDIUM one", () =>
     closedAt,
   );
 
-  assert.match(report.body, /🟢 EURUSD · BUY · Total 72 · ⛔ 20:00 USD/);
+  assert.match(report.body, /EURUSD · BUY · ⛔ 20:00 USD/);
 });
 
 test("buildReport does not warn on a green pair when the news already passed", () => {
@@ -205,8 +205,8 @@ test("buildReport does not warn on a green pair when the news already passed", (
     closedAt,
   );
 
-  assert.match(report.body, /🟢 EURUSD · BUY · Total 72\n/);
-  assert.doesNotMatch(report.body, /🟢 EURUSD · BUY · Total 72.*⛔/);
+  assert.match(report.body, /EURUSD · BUY\n/);
+  assert.doesNotMatch(report.body, /EURUSD · BUY.*⛔/);
 });
 
 test("buildReport always shows the news block, even when no pair is green", () => {
@@ -219,7 +219,7 @@ test("buildReport always shows the news block, even when no pair is green", () =
   assert.match(report.body, /Ringkas: 0 hijau, 1 belum, 1 berita berdampak\./);
   assert.match(report.body, /📰 Berita berdampak 17:00–24:00 WIB\n⛔ 19:30 USD CPI m\/m/);
   assert.ok(
-    report.body.indexOf("📰 Berita berdampak") < report.body.indexOf("⚪ EURUSD"),
+    report.body.indexOf("📰 Berita berdampak") < report.body.indexOf("EURUSD"),
     "news must appear before the pair list",
   );
 });
@@ -241,7 +241,7 @@ test("buildReport flags a strong trend with a weak entry", () => {
     [],
   );
 
-  assert.match(report.body, /🟢 EURUSD · BUY · Total 72\n   Tren 80 · Kualitas entry 30/);
+  assert.match(report.body, /EURUSD · BUY\nTren: 80 \| Entry: 30 \| Total: 72/);
   assert.match(report.body, /Catatan: 1 tren kuat tapi entry belum pas\./);
 });
 
@@ -318,7 +318,7 @@ test("buildNtfyRequest sets headers and dashboard click target", () => {
 
   assert.equal(request.url, "https://ntfy.sh/fx-alert-9f3k2m7q1x");
   assert.equal(request.init.method, "POST");
-  assert.equal(request.init.headers.Title, "FX Report 19:00 WIB");
+  assert.equal(request.init.headers.Title, "PAIR SIGNAL");
   assert.equal(request.init.headers.Priority, "high");
   assert.equal(request.init.headers.Click, "https://example.com");
   assert.equal(request.init.body, report.body);

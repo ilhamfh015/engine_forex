@@ -5,11 +5,9 @@
  * (MarketStructure → TradeSetup → EntryConfidence) and never changes scores,
  * thresholds or setup status. "Green" is a display filter, not a new signal.
  *
- * Request budget: one M15 request per pair (5 total) instead of two, by
- * aggregating M15 candles into H1 locally. Aggregation was verified against
- * provider H1 bars (difference was provider rounding only), so the whole
- * report finishes well inside the 30s cron-job.org timeout and stays far below
- * the Twelve Data free-plan quota.
+ * Pair analysis uses the same provider H1 + M15 windows, closed-candle filtering,
+ * setup and news risk as GET /analysis/:pair, keeping website and notification
+ * scores aligned when they read the same cached candles and news.
  */
 
 import { timingSafeEqual } from "node:crypto";
@@ -19,7 +17,7 @@ import {
   type SupportedPair,
   type TrendDirection,
 } from "./MarketStructureService.js";
-import { calculateConfidence } from "./EntryConfidenceService.js";
+import { calculateConfidence, type ChecklistItem } from "./EntryConfidenceService.js";
 import { buildTradeSetup } from "./TradeSetupService.js";
 import {
   getCandles,
@@ -36,15 +34,20 @@ import {
   type NewsRiskStatus,
 } from "./NewsService.js";
 import { logger } from "../lib/logger.js";
+import {
+  appendNotificationHistory,
+  type NotificationHistoryEvent,
+  type NotificationPairSnapshot,
+} from "./NotificationHistoryService.js";
 
 /** A pair is "green" when both timeframes are trending in the same direction and the score clears this bar. */
 export const GREEN_SCORE_THRESHOLD = 60;
 
-/** 480 M15 bars ≈ 120 hours, enough for ~118 H1 bars after aggregation. */
-const M15_HISTORY = 480;
-
 /** Minimum history needed before the trend detector can be trusted. */
 const MIN_HISTORY = 60;
+
+/** Same closed-candle window used by GET /analysis/:pair. */
+const CANDLE_HISTORY = 100;
 
 /**
  * Hard per-pair budget. The Twelve Data limiter can queue a request for up to
@@ -179,6 +182,8 @@ export interface AlertPairResult {
   stopLoss?: number;
   tp2?: number;
   riskRewardRatio?: number;
+  /** Confidence checklist details retained for later review/analysis. */
+  checklist?: ChecklistItem[];
   /** Open time (UTC) of the newest closed M15 candle used for this read. */
   candleTime?: string;
   newsStatus?: NewsRiskStatus;
@@ -232,13 +237,14 @@ export async function analyzePairForAlert(pair: SupportedPair): Promise<AlertPai
 }
 
 async function analyzePairNow(pair: SupportedPair): Promise<AlertPairResult> {
-  const [candlesM15, newsRisk] = await Promise.all([
-    getCandles(pair, "M15", M15_HISTORY),
+  const [candlesH1, candlesM15, newsRisk] = await Promise.all([
+    getCandles(pair, "H1", CANDLE_HISTORY),
+    getCandles(pair, "M15", CANDLE_HISTORY),
     getNewsRisk(pair),
   ]);
 
+  const closedH1 = getClosedCandles(candlesH1, "H1");
   const closedM15 = getClosedCandles(candlesM15, "M15");
-  const closedH1 = getClosedCandles(aggregateH1FromM15(closedM15), "H1");
 
   if (closedM15.length < MIN_HISTORY || closedH1.length < MIN_HISTORY) {
     throw new Error(`Riwayat candle belum cukup (M15 ${closedM15.length}, H1 ${closedH1.length})`);
@@ -275,6 +281,7 @@ async function analyzePairNow(pair: SupportedPair): Promise<AlertPairResult> {
     entryLevel: confidence.entryLevel,
     aligned: confidence.timeframeAligned,
     green: isGreen(confidence.timeframeAligned, confidence.score),
+    checklist: confidence.checklist,
     entryPrice: setup.entryPrice,
     stopLoss: setup.stopLoss,
     tp2: setup.tp2,
@@ -398,27 +405,27 @@ export function buildReport(
   closedAt: Date,
   sessionEvents: EconomicEvent[] | null = [],
 ): AlertReport {
-  const time = formatWibTime(closedAt);
   const news = collectSessionNews(sessionEvents, closedAt);
   const lines: string[] = [
-    `FX Report — ${time} WIB`,
+    "PAIR SIGNAL",
     summaryLine(pairs, news),
     "",
     formatNewsBlock(news, closedAt),
     "",
   ];
 
+  const pairBlocks: string[] = [];
   for (const row of pairs) {
     if (!row.ok) {
-      lines.push(`⚪ ${row.pair} n/a`);
+      pairBlocks.push(`${row.pair} n/a`);
       continue;
     }
 
-    const split = `   Tren ${row.trendScore} · Kualitas entry ${row.entryScore}`;
+    const headline = `${row.pair} · ${row.direction}`;
+    const split = `Tren: ${row.trendScore} | Entry: ${row.entryScore} | Total: ${row.score}`;
 
     if (!row.green) {
-      lines.push(`⚪ ${row.pair} · ${row.direction} · Total ${row.score}`);
-      lines.push(split);
+      pairBlocks.push([headline, split].join("\n"));
       continue;
     }
 
@@ -426,19 +433,18 @@ export function buildReport(
     const warning = event
       ? ` · ${IMPACT_ICON[event.impact]} ${formatEventTime(event.scheduledAt)} ${event.country}`
       : "";
-    lines.push(`🟢 ${row.pair} · ${row.direction} · Total ${row.score}${warning}`);
-    lines.push(split);
-    lines.push(
-      `   Entry ${formatLevel(row.pair, row.entryPrice)}` +
-        ` · SL ${formatLevel(row.pair, row.stopLoss)}` +
-        ` · TP2 ${formatLevel(row.pair, row.tp2)}` +
-        ` · RR 1:${row.riskRewardRatio?.toFixed(2) ?? "n/a"}`,
-    );
+    const trade =
+      `Entry ${formatLevel(row.pair, row.entryPrice)}` +
+      ` · SL ${formatLevel(row.pair, row.stopLoss)}` +
+      ` · TP2 ${formatLevel(row.pair, row.tp2)}` +
+      ` · RR 1:${row.riskRewardRatio?.toFixed(2) ?? "n/a"}`;
+    pairBlocks.push([`${headline}${warning}`, split, trade].join("\n"));
   }
+  lines.push(pairBlocks.join("\n\n"));
 
   const hasGreen = pairs.some((row) => row.ok && row.green);
   return {
-    title: `FX Report ${time} WIB`,
+    title: "PAIR SIGNAL",
     body: lines.join("\n"),
     priority: hasGreen ? "high" : "default",
     hasGreen,
@@ -519,6 +525,81 @@ export interface AlertRunOptions {
   now?: Date;
 }
 
+function notificationPairs(pairs: AlertPairResult[]): NotificationPairSnapshot[] {
+  return pairs.map((row) => ({
+    pair: row.pair,
+    ok: row.ok,
+    direction: row.direction,
+    score: row.score,
+    level: row.level,
+    trendScore: row.trendScore,
+    trendLevel: row.trendLevel,
+    entryScore: row.entryScore,
+    entryLevel: row.entryLevel,
+    aligned: row.aligned,
+    green: row.green,
+    ...(row.checklist ? { checklist: row.checklist.map((item) => ({ ...item })) } : {}),
+    ...(row.entryPrice !== undefined ? { entryPrice: row.entryPrice } : {}),
+    ...(row.stopLoss !== undefined ? { stopLoss: row.stopLoss } : {}),
+    ...(row.tp2 !== undefined ? { tp2: row.tp2 } : {}),
+    ...(row.riskRewardRatio !== undefined ? { riskRewardRatio: row.riskRewardRatio } : {}),
+    ...(row.candleTime ? { candleTime: row.candleTime } : {}),
+    ...(row.newsStatus ? { newsStatus: row.newsStatus } : {}),
+    ...(row.newsHeadline ? { newsHeadline: row.newsHeadline } : {}),
+    ...(row.error ? { error: historyError(row.error) } : {}),
+  }));
+}
+
+function historyError(error: unknown, secrets: Array<string | undefined> = []): string {
+  let message: string;
+  try {
+    message = error instanceof Error ? error.message : String(error);
+  } catch {
+    message = "Unknown error";
+  }
+
+  const knownSecrets = [
+    ...secrets,
+    process.env.ALERT_TOKEN,
+    process.env.NTFY_TOPIC,
+    process.env.TWELVE_DATA_API_KEY,
+    process.env.DATABASE_URL,
+  ];
+  for (const secret of knownSecrets) {
+    if (secret) message = message.split(secret).join("[redacted]");
+  }
+  return message.slice(0, 2_000);
+}
+
+async function recordNotification(
+  event: NotificationHistoryEvent,
+  generatedAt: string,
+  report: AlertReport,
+  pairs: AlertPairResult[],
+  error?: string,
+): Promise<void> {
+  try {
+    await appendNotificationHistory({
+      event,
+      generatedAt,
+      report: { ...report },
+      pairs: notificationPairs(pairs),
+      ...(error ? { error } : {}),
+    });
+  } catch (historyFailure) {
+    // History is observational only; neither construction nor append failures may
+    // affect notification delivery (or replace an original delivery error).
+    try {
+      logger.warn(
+        { error: historyError(historyFailure) },
+        "Failed to record notification history; notification was not blocked",
+      );
+    } catch {
+      // Logging must never escape into alert delivery.
+    }
+  }
+}
+
 export async function runAlertReport(options: AlertRunOptions = {}): Promise<AlertRunResult> {
   const now = options.now ?? new Date();
   const dryRun = options.dryRun === true;
@@ -558,13 +639,28 @@ export async function runAlertReport(options: AlertRunOptions = {}): Promise<Ale
     : now;
 
   const report = buildReport(pairs, closedAt, sessionEvents);
+  const generatedAt = now.toISOString();
 
-  if (!dryRun) {
-    await publishNtfy(options.topic as string, report, options.dashboardUrl);
+  if (dryRun) {
+    await recordNotification("dry_run", generatedAt, report, pairs);
+  } else {
+    try {
+      await publishNtfy(options.topic as string, report, options.dashboardUrl);
+      await recordNotification("sent", generatedAt, report, pairs);
+    } catch (error) {
+      await recordNotification(
+        "failed",
+        generatedAt,
+        report,
+        pairs,
+        historyError(error, [options.topic]),
+      );
+      throw error;
+    }
   }
 
   return {
-    generatedAt: now.toISOString(),
+    generatedAt,
     skipped: false,
     dryRun,
     sent: !dryRun,

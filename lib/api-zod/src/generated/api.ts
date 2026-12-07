@@ -22,7 +22,7 @@ export const HealthCheckResponse = zod.object({
  * @summary Get full market analysis for a currency pair
  */
 export const GetAnalysisParams = zod.object({
-  "pair": zod.enum(['EURUSD', 'GBPUSD', 'USDJPY', 'XAUUSD', 'BTCUSD']).describe('Currency pair to analyze')
+  "pair": zod.enum(['EURUSD', 'GBPUSD', 'USDJPY', 'BTCUSD']).describe('Currency pair to analyze')
 })
 
 export const GetAnalysisQueryParams = zod.object({
@@ -133,7 +133,7 @@ export const GetAnalysisResponse = zod.object({
  * @summary Get analysis history for a currency pair
  */
 export const GetAnalysisHistoryParams = zod.object({
-  "pair": zod.enum(['EURUSD', 'GBPUSD', 'USDJPY', 'XAUUSD', 'BTCUSD']).describe('Currency pair')
+  "pair": zod.enum(['EURUSD', 'GBPUSD', 'USDJPY', 'BTCUSD']).describe('Currency pair')
 })
 
 export const GetAnalysisHistoryResponseItem = zod.object({

@@ -24,7 +24,7 @@ import {
   getGetAllPairsSummaryQueryKey,
 } from '@workspace/api-client-react';
 
-type Pair = 'EURUSD' | 'GBPUSD' | 'USDJPY' | 'XAUUSD' | 'BTCUSD';
+type Pair = 'EURUSD' | 'GBPUSD' | 'USDJPY' | 'BTCUSD';
 
 export default function Dashboard() {
   const [selectedPair, setSelectedPair] = useState<Pair>('EURUSD');

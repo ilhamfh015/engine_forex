@@ -15,7 +15,7 @@ interface HeaderProps {
   pairSummaries?: PairSummary[];
 }
 
-const PAIRS = ['EURUSD', 'GBPUSD', 'USDJPY', 'XAUUSD', 'BTCUSD'];
+const PAIRS = ['EURUSD', 'GBPUSD', 'USDJPY', 'BTCUSD'];
 
 const EDGE_FADE_LEFT = {
   backgroundImage: 'linear-gradient(to right, hsl(var(--background)), hsl(var(--background) / 0.85), transparent)',

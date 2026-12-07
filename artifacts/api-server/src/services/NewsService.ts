@@ -58,10 +58,6 @@ const PAIR_NEWS_PROFILE: Record<string, PairNewsProfile> = {
     query: "USD JPY yen dollar forex",
     keywords: ["usd", "dollar", "fed", "federal reserve", "united states", "jpy", "yen", "boj", "bank of japan", "japan"],
   },
-  XAUUSD: {
-    query: "gold XAU USD dollar markets",
-    keywords: ["gold", "xau", "usd", "dollar", "fed", "federal reserve", "inflation", "treasury", "yield"],
-  },
   BTCUSD: {
     query: "bitcoin BTC USD crypto markets",
     keywords: ["bitcoin", "btc", "crypto", "digital asset", "usd", "dollar", "sec", "etf", "regulation"],
@@ -93,7 +89,6 @@ const PAIR_CURRENCIES: Record<string, string[]> = {
   EURUSD: ["EUR", "USD"],
   GBPUSD: ["GBP", "USD"],
   USDJPY: ["USD", "JPY"],
-  XAUUSD: ["USD"],
   BTCUSD: ["USD"],
 };
 

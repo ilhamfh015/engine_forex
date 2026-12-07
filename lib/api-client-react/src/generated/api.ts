@@ -129,7 +129,7 @@ export function useHealthCheck<TData = Awaited<ReturnType<typeof healthCheck>>, 
 
 
 
-export const getGetAnalysisUrl = (pair: 'EURUSD' | 'GBPUSD' | 'USDJPY' | 'XAUUSD' | 'BTCUSD',
+export const getGetAnalysisUrl = (pair: 'EURUSD' | 'GBPUSD' | 'USDJPY' | 'BTCUSD',
     params?: GetAnalysisParams,) => {
   const normalizedParams = new URLSearchParams();
 
@@ -149,7 +149,7 @@ export const getGetAnalysisUrl = (pair: 'EURUSD' | 'GBPUSD' | 'USDJPY' | 'XAUUSD
  * Returns trend H1, trend M15, entry confidence, checklist, and market summary
  * @summary Get full market analysis for a currency pair
  */
-export const getAnalysis = async (pair: 'EURUSD' | 'GBPUSD' | 'USDJPY' | 'XAUUSD' | 'BTCUSD',
+export const getAnalysis = async (pair: 'EURUSD' | 'GBPUSD' | 'USDJPY' | 'BTCUSD',
     params?: GetAnalysisParams, options?: Parameters<typeof customFetch>[1]): Promise<MarketAnalysis> => {
 
   return customFetch<MarketAnalysis>(getGetAnalysisUrl(pair,params),
@@ -165,7 +165,7 @@ export const getAnalysis = async (pair: 'EURUSD' | 'GBPUSD' | 'USDJPY' | 'XAUUSD
 
 
 
-export const getGetAnalysisQueryKey = (pair: 'EURUSD' | 'GBPUSD' | 'USDJPY' | 'XAUUSD' | 'BTCUSD',
+export const getGetAnalysisQueryKey = (pair: 'EURUSD' | 'GBPUSD' | 'USDJPY' | 'BTCUSD',
     params?: GetAnalysisParams,) => {
     return [
     `/api/analysis/${pair}`, ...(params ? [params] : [])
@@ -173,7 +173,7 @@ export const getGetAnalysisQueryKey = (pair: 'EURUSD' | 'GBPUSD' | 'USDJPY' | 'X
     }
 
 
-export const getGetAnalysisQueryOptions = <TData = Awaited<ReturnType<typeof getAnalysis>>, TError = ErrorType<ErrorResponse>>(pair: 'EURUSD' | 'GBPUSD' | 'USDJPY' | 'XAUUSD' | 'BTCUSD',
+export const getGetAnalysisQueryOptions = <TData = Awaited<ReturnType<typeof getAnalysis>>, TError = ErrorType<ErrorResponse>>(pair: 'EURUSD' | 'GBPUSD' | 'USDJPY' | 'BTCUSD',
     params?: GetAnalysisParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAnalysis>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
@@ -201,7 +201,7 @@ export type GetAnalysisQueryError = ErrorType<ErrorResponse>
  */
 
 export function useGetAnalysis<TData = Awaited<ReturnType<typeof getAnalysis>>, TError = ErrorType<ErrorResponse>>(
- pair: 'EURUSD' | 'GBPUSD' | 'USDJPY' | 'XAUUSD' | 'BTCUSD',
+ pair: 'EURUSD' | 'GBPUSD' | 'USDJPY' | 'BTCUSD',
     params?: GetAnalysisParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAnalysis>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
@@ -219,7 +219,7 @@ export function useGetAnalysis<TData = Awaited<ReturnType<typeof getAnalysis>>, 
 
 
 
-export const getGetAnalysisHistoryUrl = (pair: 'EURUSD' | 'GBPUSD' | 'USDJPY' | 'XAUUSD' | 'BTCUSD',) => {
+export const getGetAnalysisHistoryUrl = (pair: 'EURUSD' | 'GBPUSD' | 'USDJPY' | 'BTCUSD',) => {
 
 
 
@@ -231,7 +231,7 @@ export const getGetAnalysisHistoryUrl = (pair: 'EURUSD' | 'GBPUSD' | 'USDJPY' | 
  * Returns the last N analysis snapshots stored in the database
  * @summary Get analysis history for a currency pair
  */
-export const getAnalysisHistory = async (pair: 'EURUSD' | 'GBPUSD' | 'USDJPY' | 'XAUUSD' | 'BTCUSD', options?: Parameters<typeof customFetch>[1]): Promise<AnalysisSnapshot[]> => {
+export const getAnalysisHistory = async (pair: 'EURUSD' | 'GBPUSD' | 'USDJPY' | 'BTCUSD', options?: Parameters<typeof customFetch>[1]): Promise<AnalysisSnapshot[]> => {
 
   return customFetch<AnalysisSnapshot[]>(getGetAnalysisHistoryUrl(pair),
   {
@@ -246,14 +246,14 @@ export const getAnalysisHistory = async (pair: 'EURUSD' | 'GBPUSD' | 'USDJPY' | 
 
 
 
-export const getGetAnalysisHistoryQueryKey = (pair: 'EURUSD' | 'GBPUSD' | 'USDJPY' | 'XAUUSD' | 'BTCUSD',) => {
+export const getGetAnalysisHistoryQueryKey = (pair: 'EURUSD' | 'GBPUSD' | 'USDJPY' | 'BTCUSD',) => {
     return [
     `/api/analysis/${pair}/history`
     ] as const;
     }
 
 
-export const getGetAnalysisHistoryQueryOptions = <TData = Awaited<ReturnType<typeof getAnalysisHistory>>, TError = ErrorType<ErrorResponse>>(pair: 'EURUSD' | 'GBPUSD' | 'USDJPY' | 'XAUUSD' | 'BTCUSD', options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAnalysisHistory>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetAnalysisHistoryQueryOptions = <TData = Awaited<ReturnType<typeof getAnalysisHistory>>, TError = ErrorType<ErrorResponse>>(pair: 'EURUSD' | 'GBPUSD' | 'USDJPY' | 'BTCUSD', options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAnalysisHistory>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
@@ -280,7 +280,7 @@ export type GetAnalysisHistoryQueryError = ErrorType<ErrorResponse>
  */
 
 export function useGetAnalysisHistory<TData = Awaited<ReturnType<typeof getAnalysisHistory>>, TError = ErrorType<ErrorResponse>>(
- pair: 'EURUSD' | 'GBPUSD' | 'USDJPY' | 'XAUUSD' | 'BTCUSD', options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAnalysisHistory>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+ pair: 'EURUSD' | 'GBPUSD' | 'USDJPY' | 'BTCUSD', options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAnalysisHistory>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 

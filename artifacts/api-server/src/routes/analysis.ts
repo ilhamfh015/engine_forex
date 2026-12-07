@@ -30,7 +30,7 @@ const router: IRouter = Router();
 router.get("/analysis/:pair", async (req: Request, res: Response) => {
   const parsed = GetAnalysisParams.safeParse(req.params);
   if (!parsed.success) {
-    res.status(400).json({ error: "Invalid currency pair. Supported: EURUSD, GBPUSD, USDJPY, XAUUSD, BTCUSD" });
+    res.status(400).json({ error: "Invalid currency pair. Supported: EURUSD, GBPUSD, USDJPY, BTCUSD" });
     return;
   }
 

@@ -2,7 +2,6 @@ const PRICE_DECIMALS: Record<string, number> = {
   EURUSD: 5,
   GBPUSD: 5,
   USDJPY: 3,
-  XAUUSD: 2,
   BTCUSD: 0,
 };
 

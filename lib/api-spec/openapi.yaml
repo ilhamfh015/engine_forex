@@ -41,7 +41,7 @@ paths:
           required: true
           schema:
             type: string
-            enum: [EURUSD, GBPUSD, USDJPY, XAUUSD, BTCUSD]
+            enum: [EURUSD, GBPUSD, USDJPY, BTCUSD]
           description: Currency pair to analyze
         - name: refresh
           in: query
@@ -75,7 +75,7 @@ paths:
           required: true
           schema:
             type: string
-            enum: [EURUSD, GBPUSD, USDJPY, XAUUSD, BTCUSD]
+            enum: [EURUSD, GBPUSD, USDJPY, BTCUSD]
           description: Currency pair
       responses:
         "200":

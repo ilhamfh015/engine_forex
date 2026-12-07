@@ -7,8 +7,8 @@ overall score, green threshold, and setup status are unchanged.
 ## What the report looks like
 
 ```
-FX Report — 19:00 WIB
-Ringkas: 1 hijau, 4 belum, 3 berita berdampak.
+PAIR SIGNAL
+Ringkas: 1 hijau, 3 belum, 3 berita berdampak.
 Catatan: 1 tren kuat tapi entry belum pas.
 
 📰 Berita berdampak 17:00–24:00 WIB (✓ = sudah lewat)
@@ -16,33 +16,36 @@ Catatan: 1 tren kuat tapi entry belum pas.
 ⛔ 19:30 USD CPI m/m
 ⚠️ 21:00 USD ISM Services PMI
 
-🟢 EURUSD · BUY · Total 72 · ⛔ 19:30 USD
-   Tren 80 · Kualitas entry 58
-   Entry 1.08500 · SL 1.08200 · TP2 1.09100 · RR 1:2.00
-⚪ GBPUSD · SELL · Total 55
-   Tren 45 · Kualitas entry 60
-⚪ USDJPY · BUY · Total 48
-   Tren 70 · Kualitas entry 25
-⚪ XAUUSD n/a
-⚪ BTCUSD · SELL · Total 41
-   Tren 60 · Kualitas entry 40
+EURUSD · BUY · ⛔ 19:30 USD
+Tren: 80 | Entry: 58 | Total: 72
+Entry 1.08500 · SL 1.08200 · TP2 1.09100 · RR 1:2.00
+
+GBPUSD · SELL
+Tren: 45 | Entry: 60 | Total: 55
+
+USDJPY · BUY
+Tren: 70 | Entry: 25 | Total: 48
+
+BTCUSD · SELL
+Tren: 60 | Entry: 40 | Total: 41
 ```
 
-- Each pair takes two lines: a headline (`pair · direction · Total <score>`) and
-  an indented detail line (`Tren <n> · Kualitas entry <n>`) so the three numbers
-  never blur together. A green pair adds a third line with its entry plan.
+- Each pair takes two lines: a headline (`pair · direction`) and
+  `Tren: <n> | Entry: <n> | Total: <n>`; placeholders are shown as `<n>`, actual
+  values are numbers. Blank lines separate pairs. A green pair adds a third
+  line with its entry plan. Failed pairs show `pair n/a`. These scores come
+  directly from the engine; notification rendering never recalculates them.
 - `Ringkas` = one-line count of green pairs, other pairs and impactful news. If a
   pair has a strong trend but a weak entry, a separate line adds
   `Catatan: N tren kuat tapi entry belum pas.`
 - 📰 is **always shown**, above the pair list, whether any pair is green or not.
 - `Tren` = independent strength/alignment score for the H1/M15 trend.
-  `Kualitas entry` = independent entry-timing score from value zone, confirmation
+  `Entry` = independent entry-timing score from value zone, confirmation
   candle, momentum and planned RR. Both are 0–100 and do not change the overall
   `Total` score.
-- 🟢 = H1 and M15 both `TRENDING` in the same direction **and** the overall
-  score is ≥ 60. A high `Tren` with a low `Kualitas entry` means the direction is
+- Green means H1 and M15 both `TRENDING` in the same direction **and** the
+  overall score is ≥ 60. A high `Tren` with a low `Entry` means the direction is
   clear but the price is not in a good entry area yet.
-- ⚪ = every other pair, with its direction, total score, trend and entry scores.
 - `n/a` = that pair failed to load; the rest of the report is still delivered.
 - `⛔` / `⚠️` on a green row = a HIGH / MEDIUM impact event for that pair's
   currencies has not passed yet. The time and currency are shown inline, and the
@@ -80,8 +83,59 @@ Twelve Data 7-requests/minute limit.
 | `ALERT_TOKEN` | Yes | Shared secret for the endpoint. Use a long random string. |
 | `NTFY_TOPIC` | Yes (unless dry run) | ntfy topic: 8–64 chars, letters/digits/`-`/`_`. |
 | `DASHBOARD_URL` | No | Makes the notification open the dashboard when tapped. |
+| `NOTIFICATION_HISTORY_FILE` | No | JSONL history file; default `.local/notification-history.jsonl`. Point it at a persistent volume to retain history across restarts/serverless instances. |
 
 Set them in the Vercel project (Production and Preview if you use previews).
+
+## Notification history
+
+Reports are recorded as append-only JSON lines. Events are:
+
+- `sent` — ntfy accepted the outgoing request.
+- `failed` — a generated report could not be delivered because ntfy rejected it,
+  timed out, or another `publishNtfy` error occurred; `error` contains a scrubbed
+  message.
+- `dry_run` — a complete report was generated with `dryRun=1`; nothing was sent.
+
+Reports rejected before sending because `NTFY_TOPIC` is invalid/missing are not
+recorded, nor are `skipped` runs outside the session window. Logging failures are
+swallowed and never block notification delivery. A partial or corrupt line is
+skipped when reading history; later valid lines remain readable.
+
+### What is saved
+
+Each record has `id`, `createdAt`, `generatedAt`, `channel`, `event`, `report`,
+and `pairs`. `report` contains title, full body, priority, and `hasGreen`.
+Each `pairs` entry retains pair, direction, total score, `trendScore`,
+`entryScore`, levels, aligned/green status, checklist with weights, planned
+`entryPrice`, `stopLoss`, `tp2`, `riskRewardRatio`, `candleTime`, news status
+and headline, or `error` for pairs that failed. No alert token, ntfy topic,
+provider API key, or account secret is written.
+
+### Reading history
+
+```http
+GET /api/alerts/history?token=<ALERT_TOKEN>&limit=50
+Authorization: Bearer <ALERT_TOKEN>
+```
+
+Use either query-token or the `Authorization` header, not both. `limit` defaults
+to `50`, is clamped to `1–500`. Results are newest first. Or inspect the JSONL
+file directly; every line is an independent JSON object.
+
+```powershell
+Get-Content .\artifacts\api-server\.local\notification-history.jsonl
+```
+
+### Persistence note
+
+The default file lives under `.local/`, which is git-ignored. On a normal local
+server it persists across restarts. On Vercel/serverless or any container with
+ephemeral or per-instance storage, the file is not shared durable history. In
+that case, set `NOTIFICATION_HISTORY_FILE` to a persistent mounted volume or
+forward/ship the structured `notification_history` logs emitted to Pino (also
+mirrored into the JSONL sink when append succeeds). A database table is not
+included in this change.
 
 ## Phone setup (ntfy)
 
@@ -167,7 +221,7 @@ function installSchedule() {
 ```
 
 Why minute `:08` and not `:03`: the dashboard refreshes at :05 of every quarter
-hour. That refresh sends 10 Twelve Data requests, and because the shared limiter
+hour. That refresh sends 8 Twelve Data requests, and because the shared limiter
 allows 7 per minute, its last requests only leave at about :01:05. A report at
 :08 runs 6 minutes later with a completely clean request budget, so the two jobs
 never compete for the 8 requests/minute plan limit. Google starts a 15-minute
@@ -175,8 +229,8 @@ trigger a little late sometimes (up to ~5 minutes), which is why the window
 stays open until 00:14 WIB and why the install step aligns to a safe minute
 instead of trusting the exact minute.
 
-The same schedule runs every day, including weekends, because XAUUSD and BTCUSD
-still move then. Outside 17:00–00:14 WIB the endpoint returns
+The same schedule runs every day, including weekends, because BTCUSD
+still moves then. Outside 17:00–00:14 WIB the endpoint returns
 `skipped: true` before touching Twelve Data, so the extra calls cost nothing.
 
 ## Verify before enabling the schedule
