@@ -77,7 +77,18 @@ router.get("/analysis/:pair", async (req: Request, res: Response) => {
       initialTradeSetup.riskRewardRatio,
       newsRisk,
     );
-    const { score, level, checklist, timeframeAligned, tradeAllowed, note } = confidence;
+    const {
+      score,
+      level,
+      trendScore,
+      trendLevel,
+      entryScore,
+      entryLevel,
+      checklist,
+      timeframeAligned,
+      tradeAllowed,
+      note,
+    } = confidence;
     const tradeSetup = applySetupAdvisory(initialTradeSetup, {
       score,
       timeframeAligned,
@@ -127,6 +138,10 @@ router.get("/analysis/:pair", async (req: Request, res: Response) => {
       trendM15,
       confidence: score,
       confidenceLevel: level,
+      trendScore,
+      trendLevel,
+      entryScore,
+      entryLevel,
       checklist,
       summary,
       timeframeAligned,
@@ -203,6 +218,10 @@ router.get("/analysis/pairs/summary", async (req: Request, res: Response) => {
       bias: string;
       confidence: number;
       confidenceLevel: string;
+      trendScore: number;
+      trendLevel: string;
+      entryScore: number;
+      entryLevel: string;
       trendH1: string;
       trendM15: string;
       newsStatus: string;
@@ -227,7 +246,7 @@ router.get("/analysis/pairs/summary", async (req: Request, res: Response) => {
         trendM15.marketState,
         trendM15.direction,
       );
-      const { score, level } = calculateConfidence(
+      const { score, level, trendScore, trendLevel, entryScore, entryLevel } = calculateConfidence(
         pair,
         trendH1,
         trendM15,
@@ -252,6 +271,10 @@ router.get("/analysis/pairs/summary", async (req: Request, res: Response) => {
         bias: summary.bias,
         confidence: score,
         confidenceLevel: level,
+        trendScore,
+        trendLevel,
+        entryScore,
+        entryLevel,
         trendH1: trendH1.direction,
         trendM15: trendM15.direction,
         newsStatus: newsRisk.status,

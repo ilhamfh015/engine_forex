@@ -7,8 +7,10 @@
  */
 import type { PairSummaryBias } from './pairSummaryBias';
 import type { PairSummaryConfidenceLevel } from './pairSummaryConfidenceLevel';
+import type { PairSummaryEntryLevel } from './pairSummaryEntryLevel';
 import type { PairSummaryNewsStatus } from './pairSummaryNewsStatus';
 import type { PairSummaryTrendH1 } from './pairSummaryTrendH1';
+import type { PairSummaryTrendLevel } from './pairSummaryTrendLevel';
 import type { PairSummaryTrendM15 } from './pairSummaryTrendM15';
 
 /**
@@ -19,6 +21,10 @@ export interface PairSummary {
   bias: PairSummaryBias;
   confidence: number;
   confidenceLevel: PairSummaryConfidenceLevel;
+  trendScore: number;
+  trendLevel: PairSummaryTrendLevel;
+  entryScore: number;
+  entryLevel: PairSummaryEntryLevel;
   trendH1: PairSummaryTrendH1;
   trendM15: PairSummaryTrendM15;
   newsStatus: PairSummaryNewsStatus;

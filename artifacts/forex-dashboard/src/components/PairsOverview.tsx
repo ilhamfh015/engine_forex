@@ -16,6 +16,28 @@ const NEWS_DOT: Record<PairSummary['newsStatus'], string> = {
   UNAVAILABLE: 'bg-amber-500',
 };
 
+function PairScoreBar({
+  label,
+  value,
+  level,
+}: {
+  label: string;
+  value: number;
+  level: PairSummary['trendLevel'];
+}) {
+  const tone = scoreTone(level);
+
+  return (
+    <div className="flex items-center gap-2">
+      <span className="w-8 shrink-0 text-[10px] text-muted-foreground">{label}</span>
+      <div className="h-1 flex-1 overflow-hidden rounded-full bg-muted">
+        <div className={`h-full rounded-full ${tone.bar}`} style={{ width: `${Math.min(100, Math.max(0, value))}%` }} />
+      </div>
+      <span className={`num w-6 shrink-0 text-right text-[10px] font-semibold ${tone.text}`}>{value}</span>
+    </div>
+  );
+}
+
 export function PairsOverview({ pairs, selectedPair, onPairSelect }: PairsOverviewProps) {
   return (
     <section className="space-y-3" data-testid="section-pairs-overview" aria-label="Ringkasan semua pair">
@@ -53,7 +75,7 @@ export function PairsOverview({ pairs, selectedPair, onPairSelect }: PairsOvervi
                 {selected ? (
                   <Check className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
                 ) : (
-                  <span className="num text-[11px] text-muted-foreground">{pair.confidence}</span>
+                  <span className="num text-[10px] text-muted-foreground">Total {pair.confidence}</span>
                 )}
               </div>
 
@@ -66,12 +88,13 @@ export function PairsOverview({ pairs, selectedPair, onPairSelect }: PairsOvervi
                   {pair.bias}
                 </span>
                 <span className={`ml-auto pill border-border/60 px-1.5 py-0 text-[10px] ${tone.text}`}>
-                  {pair.confidenceLevel}
+                  Total {pair.confidenceLevel}
                 </span>
               </div>
 
-              <div className="mt-2 h-1 overflow-hidden rounded-full bg-muted">
-                <div className={`h-full rounded-full ${tone.bar}`} style={{ width: `${pair.confidence}%` }} />
+              <div className="mt-2.5 space-y-1.5">
+                <PairScoreBar label="Tren" value={pair.trendScore} level={pair.trendLevel} />
+                <PairScoreBar label="Entry" value={pair.entryScore} level={pair.entryLevel} />
               </div>
 
               <div className="mt-2 flex items-center justify-between text-[10px] text-muted-foreground">

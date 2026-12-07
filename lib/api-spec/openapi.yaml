@@ -410,6 +410,18 @@ components:
         confidenceLevel:
           type: string
           enum: [High, Medium, Low]
+        trendScore:
+          type: number
+          description: Independent strength/alignment score for the H1 and M15 trend (0-100)
+        trendLevel:
+          type: string
+          enum: [High, Medium, Low]
+        entryScore:
+          type: number
+          description: Independent entry-timing score from value zone, confirmation candle, momentum and planned RR (0-100)
+        entryLevel:
+          type: string
+          enum: [High, Medium, Low]
         checklist:
           type: array
           items:
@@ -437,6 +449,10 @@ components:
         - trendM15
         - confidence
         - confidenceLevel
+        - trendScore
+        - trendLevel
+        - entryScore
+        - entryLevel
         - checklist
         - summary
         - timeframeAligned
@@ -494,6 +510,16 @@ components:
         confidenceLevel:
           type: string
           enum: [High, Medium, Low]
+        trendScore:
+          type: number
+        trendLevel:
+          type: string
+          enum: [High, Medium, Low]
+        entryScore:
+          type: number
+        entryLevel:
+          type: string
+          enum: [High, Medium, Low]
         trendH1:
           type: string
           enum: [BUY, SELL]
@@ -511,6 +537,10 @@ components:
         - bias
         - confidence
         - confidenceLevel
+        - trendScore
+        - trendLevel
+        - entryScore
+        - entryLevel
         - trendH1
         - trendM15
         - newsStatus

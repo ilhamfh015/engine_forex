@@ -39,6 +39,30 @@ function BiasChip({ direction }: { direction: 'BUY' | 'SELL' }) {
   );
 }
 
+function MiniScore({
+  label,
+  value,
+  level,
+}: {
+  label: string;
+  value: number;
+  level: MarketAnalysis['trendLevel'];
+}) {
+  const tone = scoreTone(level);
+
+  return (
+    <div>
+      <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+        <span>{label}</span>
+        <span className={`num font-semibold ${tone.text}`}>{value}</span>
+      </div>
+      <div className="mt-1 h-1 overflow-hidden rounded-full bg-muted">
+        <div className={`h-full rounded-full ${tone.bar}`} style={{ width: `${Math.min(100, Math.max(0, value))}%` }} />
+      </div>
+    </div>
+  );
+}
+
 export function OverviewBar({ analysis, pair }: OverviewBarProps) {
   const now = useNow();
   const tone = scoreTone(analysis.confidenceLevel);
@@ -78,19 +102,15 @@ export function OverviewBar({ analysis, pair }: OverviewBarProps) {
           <p className="metric-label">Bias</p>
           <div className="mt-2 flex items-center gap-2">
             <BiasChip direction={analysis.summary.bias} />
-            <span className={`text-xs font-semibold ${tone.text}`}>{analysis.confidenceLevel}</span>
+            <span className={`text-xs font-semibold ${tone.text}`}>Total {analysis.confidenceLevel}</span>
           </div>
-          <div className="mt-3 flex items-center gap-2">
-            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
-              <div
-                className={`h-full rounded-full ${tone.bar}`}
-                style={{ width: `${Math.min(100, Math.max(0, analysis.confidence))}%` }}
-              />
-            </div>
-            <span className="num text-[11px] text-muted-foreground">
-              <AnimatedNumber value={analysis.confidence} />/100
-            </span>
+          <div className="mt-3 grid grid-cols-2 gap-2.5">
+            <MiniScore label="Tren" value={analysis.trendScore} level={analysis.trendLevel} />
+            <MiniScore label="Entry" value={analysis.entryScore} level={analysis.entryLevel} />
           </div>
+          <p className="mt-2 text-[10px] text-muted-foreground">
+            Gabungan <span className="num font-medium text-foreground"><AnimatedNumber value={analysis.confidence} /></span>/100
+          </p>
         </div>
 
         <div className="bg-card/90 p-4">

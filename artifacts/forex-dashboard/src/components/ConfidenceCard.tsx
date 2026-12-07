@@ -7,11 +7,76 @@ import { ScoreRing, scoreTone } from '@/components/ScoreRing';
 interface ConfidenceCardProps {
   confidence: number;
   confidenceLevel: MarketAnalysisConfidenceLevel;
+  trendScore: number;
+  trendLevel: MarketAnalysisConfidenceLevel;
+  entryScore: number;
+  entryLevel: MarketAnalysisConfidenceLevel;
   checklist: ChecklistItem[];
   index: number;
 }
 
-export function ConfidenceCard({ confidence, confidenceLevel, checklist, index }: ConfidenceCardProps) {
+const LEVEL_LABEL: Record<MarketAnalysisConfidenceLevel, string> = {
+  High: 'Kuat',
+  Medium: 'Cukup',
+  Low: 'Lemah',
+};
+
+function scoreInsight(trendScore: number, entryScore: number): string {
+  if (trendScore >= 60 && entryScore < 41) {
+    return 'Tren kuat, tapi entry belum pas — tunggu harga masuk zona.';
+  }
+  if (trendScore < 41 && entryScore >= 60) {
+    return 'Timing entry bagus, tapi tren belum terkonfirmasi.';
+  }
+  if (trendScore >= 60 && entryScore >= 60) {
+    return 'Tren dan entry sama-sama mendukung.';
+  }
+  if (trendScore < 41 && entryScore < 41) {
+    return 'Tren dan entry belum mendukung; sebaiknya tunggu.';
+  }
+  return 'Tren dan entry cukup seimbang; cek rincian kondisi di bawah.';
+}
+
+interface SplitScoreProps {
+  label: string;
+  hint: string;
+  value: number;
+  level: MarketAnalysisConfidenceLevel;
+  testId: string;
+}
+
+function SplitScore({ label, hint, value, level, testId }: SplitScoreProps) {
+  const tone = scoreTone(level);
+
+  return (
+    <div className="flex flex-col items-center text-center" data-testid={testId}>
+      <ScoreRing value={value} level={level} size={108} strokeWidth={8}>
+        <span className={`num text-2xl font-bold leading-none ${tone.text}`}>
+          <AnimatedNumber value={value} />
+        </span>
+        <span className="mt-1 text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+          / 100
+        </span>
+      </ScoreRing>
+      <p className="mt-2 text-xs font-semibold text-foreground">{label}</p>
+      <span className={`mt-1 pill border-border/60 px-1.5 py-0 text-[10px] ${tone.text}`}>
+        {LEVEL_LABEL[level]}
+      </span>
+      <p className="mt-1.5 text-[10px] leading-relaxed text-muted-foreground">{hint}</p>
+    </div>
+  );
+}
+
+export function ConfidenceCard({
+  confidence,
+  confidenceLevel,
+  trendScore,
+  trendLevel,
+  entryScore,
+  entryLevel,
+  checklist,
+  index,
+}: ConfidenceCardProps) {
   const tone = scoreTone(confidenceLevel);
   const passed = checklist.filter((item) => item.passed).length;
 
@@ -21,60 +86,55 @@ export function ConfidenceCard({ confidence, confidenceLevel, checklist, index }
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.35, delay: index * 0.05 }}
       className="panel panel-pad"
-      aria-label="Skor konfluensi entry"
+      aria-label="Skor tren dan kualitas entry"
       data-testid="card-confidence"
     >
       <div className="panel-header">
         <div>
-          <p className="eyebrow">Skor konfluensi</p>
-          <h2 className="mt-1 text-base font-semibold text-foreground">Kualitas setup entry</h2>
+          <p className="eyebrow">Skor terpisah</p>
+          <h2 className="mt-1 text-base font-semibold text-foreground">Tren vs kualitas entry</h2>
         </div>
         <span className={`pill ${tone.soft} ${tone.border} ${tone.text}`} data-testid="text-confidence-level">
-          {confidenceLevel}
+          Gabungan {confidenceLevel}
         </span>
       </div>
 
-      <div className="mt-4 flex items-center gap-4">
-        <ScoreRing value={confidence} level={confidenceLevel} size={124}>
-          <span className={`num text-3xl font-bold leading-none ${tone.text}`} data-testid="text-confidence-percent">
-            <AnimatedNumber value={confidence} />
-          </span>
-          <span className="mt-1 text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
-            / 100
-          </span>
-        </ScoreRing>
-
-        <div className="min-w-0 flex-1">
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            Skor heuristik dari {checklist.length} kondisi. Bukan probabilitas menang.
-          </p>
-
-          <div className="mt-3">
-            <div className="relative">
-              <div className="flex h-1.5 overflow-hidden rounded-full">
-                <div className="w-[41%] bg-destructive/40" />
-                <div className="w-[30%] bg-amber-500/40" />
-                <div className="w-[29%] bg-primary/40" />
-              </div>
-              <span
-                className="absolute -top-1 h-3.5 w-0.5 rounded-full bg-foreground"
-                style={{ left: `${Math.min(100, Math.max(0, confidence))}%` }}
-                aria-hidden="true"
-              />
-            </div>
-            <div className="mt-1.5 flex justify-between text-[10px] text-muted-foreground">
-              <span>Low</span>
-              <span>Medium</span>
-              <span>High</span>
-            </div>
-          </div>
-
-          <p className="mt-3 text-xs text-foreground">
-            <span className="font-semibold">{passed}</span>
-            <span className="text-muted-foreground"> dari {checklist.length} kondisi terpenuhi</span>
-          </p>
-        </div>
+      <div className="mt-4 grid grid-cols-2 gap-3">
+        <SplitScore
+          label="Kekuatan tren"
+          hint="H1/M15, struktur, DMI"
+          value={trendScore}
+          level={trendLevel}
+          testId="score-trend"
+        />
+        <SplitScore
+          label="Kualitas entry"
+          hint="Zona harga, candle, RR"
+          value={entryScore}
+          level={entryLevel}
+          testId="score-entry"
+        />
       </div>
+
+      <p className="mt-4 rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-center text-[11px] font-medium leading-relaxed text-foreground">
+        {scoreInsight(trendScore, entryScore)}
+      </p>
+
+      <div className="mt-3 flex items-center justify-between rounded-lg border border-border/60 bg-muted/30 px-3 py-2">
+        <span className="text-[11px] text-muted-foreground">Skor gabungan</span>
+        <span className="num text-sm font-semibold text-foreground" data-testid="text-confidence-percent">
+          <AnimatedNumber value={confidence} />/100
+        </span>
+      </div>
+
+      <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+        Skor heuristik dari {checklist.length} kondisi, bukan probabilitas menang.
+      </p>
+
+      <p className="mt-2 text-xs text-foreground">
+        <span className="font-semibold">{passed}</span>
+        <span className="text-muted-foreground"> dari {checklist.length} kondisi terpenuhi</span>
+      </p>
 
       <div className="mt-4 space-y-2 border-t border-border/60 pt-4">
         {checklist.map((item, idx) => (

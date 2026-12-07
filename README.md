@@ -23,7 +23,7 @@ Run the API in a second terminal, with `TWELVE_DATA_API_KEY` set in that termina
 ```powershell
 $env:PORT = "3001"
 $env:TWELVE_DATA_API_KEY = "<your Twelve Data API key>"
-pnpm --filter @workspace/api-server exec tsx src/index.ts
+pnpm --filter @workspace/api-server exec tsx src/local-runner.ts
 ```
 
 The Vite dev server proxies `/api` requests to `http://127.0.0.1:3001` by default; set `API_PROXY_TARGET` to override it. `DATABASE_URL` is optional for local analysis. Without it, analysis snapshots are not stored and the history endpoint is unavailable. Run `pnpm --filter @workspace/api-server test` for service tests and `pnpm run typecheck` for workspace type checks.
@@ -60,5 +60,6 @@ The all-pairs overview fetches H1 and M15 candles for five instruments. Its cold
 
 - Signals are calculated from closed candles.
 - H1/M15 alignment, news risk, and checklist results affect advisory scores and setup labels; they do not hard-block directional plans.
+- The confidence panel separates trend strength (`trendScore`) from entry timing (`entryScore`). The overall `confidence` score and green threshold stay unchanged.
 - Confidence is a heuristic score, not a calibrated probability or a guarantee of results.
 - News headlines and calendar data are risk context, not market predictions.

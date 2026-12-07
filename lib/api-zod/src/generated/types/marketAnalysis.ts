@@ -7,6 +7,8 @@
  */
 import type { ChecklistItem } from './checklistItem';
 import type { MarketAnalysisConfidenceLevel } from './marketAnalysisConfidenceLevel';
+import type { MarketAnalysisEntryLevel } from './marketAnalysisEntryLevel';
+import type { MarketAnalysisTrendLevel } from './marketAnalysisTrendLevel';
 import type { MarketSummary } from './marketSummary';
 import type { NewsRisk } from './newsRisk';
 import type { TradeSetup } from './tradeSetup';
@@ -25,6 +27,12 @@ export interface MarketAnalysis {
   /** Heuristic confluence score 0-100; not a win probability */
   confidence: number;
   confidenceLevel: MarketAnalysisConfidenceLevel;
+  /** Independent strength/alignment score for the H1 and M15 trend (0-100) */
+  trendScore: number;
+  trendLevel: MarketAnalysisTrendLevel;
+  /** Independent entry-timing score from value zone, confirmation candle, momentum and planned RR (0-100) */
+  entryScore: number;
+  entryLevel: MarketAnalysisEntryLevel;
   checklist: ChecklistItem[];
   summary: MarketSummary;
   /** True only when H1 and M15 are both trending in the same direction */

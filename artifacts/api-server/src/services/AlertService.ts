@@ -169,6 +169,10 @@ export interface AlertPairResult {
   direction: TrendDirection | "NA";
   score: number;
   level: string;
+  trendScore: number;
+  trendLevel: string;
+  entryScore: number;
+  entryLevel: string;
   aligned: boolean;
   green: boolean;
   entryPrice?: number;
@@ -217,6 +221,10 @@ export async function analyzePairForAlert(pair: SupportedPair): Promise<AlertPai
       direction: "NA",
       score: 0,
       level: "Low",
+      trendScore: 0,
+      trendLevel: "Low",
+      entryScore: 0,
+      entryLevel: "Low",
       aligned: false,
       green: false,
     };
@@ -261,6 +269,10 @@ async function analyzePairNow(pair: SupportedPair): Promise<AlertPairResult> {
     direction: setup.direction,
     score: confidence.score,
     level: confidence.level,
+    trendScore: confidence.trendScore,
+    trendLevel: confidence.trendLevel,
+    entryScore: confidence.entryScore,
+    entryLevel: confidence.entryLevel,
     aligned: confidence.timeframeAligned,
     green: isGreen(confidence.timeframeAligned, confidence.score),
     entryPrice: setup.entryPrice,
@@ -300,10 +312,6 @@ function formatEventTime(scheduledAt: string): string {
   return Number.isFinite(ms) ? formatWibTime(new Date(ms)) : "--:--";
 }
 
-function shorten(value: string, max: number): string {
-  return value.length > max ? `${value.slice(0, max - 1)}…` : value;
-}
-
 /**
  * The event to warn about on a green row: the earliest HIGH-impact event left
  * in the session, otherwise the earliest MEDIUM one.
@@ -320,14 +328,14 @@ function nextPairEvent(row: AlertPairResult, reference: Date): EconomicEvent | u
   return upcoming.find((event) => event.impact === "HIGH") ?? upcoming[0];
 }
 
-/**
- * The 17:00–24:00 WIB news block. Events are deduplicated across pairs and
- * passed ones are marked with ✓ so the trader can see the whole evening.
- */
-export function buildNewsSection(events: EconomicEvent[] | null, reference: Date): string {
-  if (events === null) {
-    return "📰 Berita berdampak 17:00–24:00 WIB: data kalender tidak tersedia.";
-  }
+interface SessionNews {
+  rows: EconomicEvent[];
+  unavailable: boolean;
+}
+
+/** Session events, deduplicated. `unavailable` means the calendar could not be read. */
+function collectSessionNews(events: EconomicEvent[] | null, reference: Date): SessionNews {
+  if (events === null) return { rows: [], unavailable: true };
 
   const { start, end } = reportSessionWindow(reference);
   const seen = new Set<string>();
@@ -345,20 +353,44 @@ export function buildNewsSection(events: EconomicEvent[] | null, reference: Date
       return true;
     });
 
-  if (rows.length === 0) {
-    return "📰 Berita berdampak 17:00–24:00 WIB: tidak ada.";
-  }
+  return { rows, unavailable: false };
+}
 
-  const hasPassed = rows.some((event) => Date.parse(event.scheduledAt) < reference.getTime());
-  const header = hasPassed
-    ? "📰 Berita berdampak 17:00–24:00 WIB (✓ = sudah lewat)"
-    : "📰 Berita berdampak 17:00–24:00 WIB";
-  const body = rows.map((event) => {
+function formatNewsBlock(news: SessionNews, reference: Date): string {
+  const header = "📰 Berita berdampak 17:00–24:00 WIB";
+  if (news.unavailable) return `${header}: data kalender tidak tersedia.`;
+  if (news.rows.length === 0) return `${header}: tidak ada.`;
+
+  const hasPassed = news.rows.some((event) => Date.parse(event.scheduledAt) < reference.getTime());
+  const title = hasPassed ? `${header} (✓ = sudah lewat)` : header;
+  const body = news.rows.map((event) => {
     const ms = Date.parse(event.scheduledAt);
     const icon = ms < reference.getTime() ? "✓" : IMPACT_ICON[event.impact];
     return `${icon} ${formatEventTime(event.scheduledAt)} ${event.country} ${event.title}`;
   });
-  return [header, ...body].join("\n");
+  return [title, ...body].join("\n");
+}
+
+/** The 17:00–24:00 WIB news block. Always rendered, whether a pair is green or not. */
+export function buildNewsSection(events: EconomicEvent[] | null, reference: Date): string {
+  return formatNewsBlock(collectSessionNews(events, reference), reference);
+}
+
+function summaryLine(pairs: AlertPairResult[], news: SessionNews): string {
+  const green = pairs.filter((row) => row.ok && row.green).length;
+  const other = pairs.length - green;
+  const newsLabel = news.unavailable
+    ? "berita tidak tersedia"
+    : news.rows.length === 0
+      ? "tidak ada berita"
+      : `${news.rows.length} berita berdampak`;
+  const base = `Ringkas: ${green} hijau, ${other} belum, ${newsLabel}.`;
+  const trendStrongEntryWeak = pairs.filter(
+    (row) => row.ok && row.trendScore >= 60 && row.entryScore < 41,
+  ).length;
+  return trendStrongEntryWeak > 0
+    ? `${base}\nCatatan: ${trendStrongEntryWeak} tren kuat tapi entry belum pas.`
+    : base;
 }
 
 export function buildReport(
@@ -367,8 +399,14 @@ export function buildReport(
   sessionEvents: EconomicEvent[] | null = [],
 ): AlertReport {
   const time = formatWibTime(closedAt);
-  const lines: string[] = [`FX Report — ${time} WIB`, ""];
-  let hasGreen = false;
+  const news = collectSessionNews(sessionEvents, closedAt);
+  const lines: string[] = [
+    `FX Report — ${time} WIB`,
+    summaryLine(pairs, news),
+    "",
+    formatNewsBlock(news, closedAt),
+    "",
+  ];
 
   for (const row of pairs) {
     if (!row.ok) {
@@ -376,18 +414,20 @@ export function buildReport(
       continue;
     }
 
+    const split = `   Tren ${row.trendScore} · Kualitas entry ${row.entryScore}`;
+
     if (!row.green) {
-      lines.push(`⚪ ${row.pair} ${row.direction} ${row.score}`);
+      lines.push(`⚪ ${row.pair} · ${row.direction} · Total ${row.score}`);
+      lines.push(split);
       continue;
     }
 
-    hasGreen = true;
     const event = nextPairEvent(row, closedAt);
     const warning = event
-      ? ` ${IMPACT_ICON[event.impact]} ${formatEventTime(event.scheduledAt)}` +
-        ` ${event.country} ${shorten(event.title, 28)}`
+      ? ` · ${IMPACT_ICON[event.impact]} ${formatEventTime(event.scheduledAt)} ${event.country}`
       : "";
-    lines.push(`🟢 ${row.pair} ${row.direction} ${row.score}${warning}`);
+    lines.push(`🟢 ${row.pair} · ${row.direction} · Total ${row.score}${warning}`);
+    lines.push(split);
     lines.push(
       `   Entry ${formatLevel(row.pair, row.entryPrice)}` +
         ` · SL ${formatLevel(row.pair, row.stopLoss)}` +
@@ -396,8 +436,7 @@ export function buildReport(
     );
   }
 
-  lines.push("", buildNewsSection(sessionEvents, closedAt));
-
+  const hasGreen = pairs.some((row) => row.ok && row.green);
   return {
     title: `FX Report ${time} WIB`,
     body: lines.join("\n"),

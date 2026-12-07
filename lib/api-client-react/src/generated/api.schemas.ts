@@ -252,6 +252,24 @@ export const MarketAnalysisConfidenceLevel = {
   Low: 'Low',
 } as const;
 
+export type MarketAnalysisTrendLevel = typeof MarketAnalysisTrendLevel[keyof typeof MarketAnalysisTrendLevel];
+
+
+export const MarketAnalysisTrendLevel = {
+  High: 'High',
+  Medium: 'Medium',
+  Low: 'Low',
+} as const;
+
+export type MarketAnalysisEntryLevel = typeof MarketAnalysisEntryLevel[keyof typeof MarketAnalysisEntryLevel];
+
+
+export const MarketAnalysisEntryLevel = {
+  High: 'High',
+  Medium: 'Medium',
+  Low: 'Low',
+} as const;
+
 /**
  * Full market analysis response for a pair
  */
@@ -265,6 +283,12 @@ export interface MarketAnalysis {
   /** Heuristic confluence score 0-100; not a win probability */
   confidence: number;
   confidenceLevel: MarketAnalysisConfidenceLevel;
+  /** Independent strength/alignment score for the H1 and M15 trend (0-100) */
+  trendScore: number;
+  trendLevel: MarketAnalysisTrendLevel;
+  /** Independent entry-timing score from value zone, confirmation candle, momentum and planned RR (0-100) */
+  entryScore: number;
+  entryLevel: MarketAnalysisEntryLevel;
   checklist: ChecklistItem[];
   summary: MarketSummary;
   /** True only when H1 and M15 are both trending in the same direction */
@@ -344,6 +368,24 @@ export const PairSummaryConfidenceLevel = {
   Low: 'Low',
 } as const;
 
+export type PairSummaryTrendLevel = typeof PairSummaryTrendLevel[keyof typeof PairSummaryTrendLevel];
+
+
+export const PairSummaryTrendLevel = {
+  High: 'High',
+  Medium: 'Medium',
+  Low: 'Low',
+} as const;
+
+export type PairSummaryEntryLevel = typeof PairSummaryEntryLevel[keyof typeof PairSummaryEntryLevel];
+
+
+export const PairSummaryEntryLevel = {
+  High: 'High',
+  Medium: 'Medium',
+  Low: 'Low',
+} as const;
+
 export type PairSummaryTrendH1 = typeof PairSummaryTrendH1[keyof typeof PairSummaryTrendH1];
 
 
@@ -378,6 +420,10 @@ export interface PairSummary {
   bias: PairSummaryBias;
   confidence: number;
   confidenceLevel: PairSummaryConfidenceLevel;
+  trendScore: number;
+  trendLevel: PairSummaryTrendLevel;
+  entryScore: number;
+  entryLevel: PairSummaryEntryLevel;
   trendH1: PairSummaryTrendH1;
   trendM15: PairSummaryTrendM15;
   newsStatus: PairSummaryNewsStatus;

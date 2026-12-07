@@ -26,12 +26,26 @@ export interface ChecklistItem {
 export type ConfidenceLevel = "High" | "Medium" | "Low";
 
 export interface ConfidenceResult {
+  /** Overall confluence score, kept unchanged for existing thresholds. */
   score: number;
   level: ConfidenceLevel;
+  /** How strong and aligned the H1/M15 trend is (0–100). */
+  trendScore: number;
+  trendLevel: ConfidenceLevel;
+  /** How good the actual entry timing is (0–100). */
+  entryScore: number;
+  entryLevel: ConfidenceLevel;
   checklist: ChecklistItem[];
   timeframeAligned: boolean;
   tradeAllowed: boolean;
   note: string;
+}
+
+export interface ScoreBreakdown {
+  trendScore: number;
+  trendLevel: ConfidenceLevel;
+  entryScore: number;
+  entryLevel: ConfidenceLevel;
 }
 
 // ─── Individual condition checks ──────────────────────────────────────────────
@@ -128,6 +142,56 @@ function scoreToLevel(score: number): ConfidenceLevel {
   return "Low";
 }
 
+/**
+ * Checklist groups used for the two separate reads. News risk is deliberately
+ * left out of both: it is a separate risk input, not trend strength or entry
+ * timing. The risk/reward check belongs to entry quality because it describes
+ * the plan being taken, not the trend.
+ */
+const TREND_LABELS = new Set([
+  "Alignment H1/M15",
+  "Struktur HH-HL/LH-LL",
+  "DMI + ADX Mendukung",
+]);
+
+const ENTRY_LABELS = new Set([
+  "Harga di Value Zone",
+  "Confirmation Candle",
+  "Momentum Sehat",
+  "Risk Reward Bagus",
+]);
+
+function weightedPercent(checklist: ChecklistItem[], labels: Set<string>): number {
+  let earned = 0;
+  let total = 0;
+  for (const item of checklist) {
+    if (!labels.has(item.label)) continue;
+    total += item.weight;
+    if (item.passed) earned += item.weight;
+  }
+  return total > 0 ? Math.max(0, Math.min(100, Math.round((earned / total) * 100))) : 0;
+}
+
+/**
+ * Split the existing checklist into two 0–100 reads without changing the
+ * overall confluence score:
+ *   - trendScore: H1/M15 alignment, swing structure, DMI/ADX
+ *   - entryScore: value zone, confirmation candle, momentum, planned RR
+ *
+ * Each group is normalised to its own total weight, so both values are directly
+ * comparable even though their original weights differ.
+ */
+export function splitConfidenceScores(checklist: ChecklistItem[]): ScoreBreakdown {
+  const trendScore = weightedPercent(checklist, TREND_LABELS);
+  const entryScore = weightedPercent(checklist, ENTRY_LABELS);
+  return {
+    trendScore,
+    trendLevel: scoreToLevel(trendScore),
+    entryScore,
+    entryLevel: scoreToLevel(entryScore),
+  };
+}
+
 // ─── Public API ───────────────────────────────────────────────────────────────
 
 export function calculateConfidence(
@@ -178,6 +242,7 @@ export function calculateConfidence(
   }, 0);
   const score = Math.max(0, Math.min(100, Math.round(rawScore * 100)));
   const level = scoreToLevel(score);
+  const breakdown = splitConfidenceScores(checklist);
   // Deprecated compatibility field: the score is advisory and never a hard gate.
   const tradeAllowed = true;
 
@@ -196,9 +261,10 @@ export function calculateConfidence(
   return {
     score,
     level,
+    ...breakdown,
     checklist,
     timeframeAligned,
     tradeAllowed,
-    note: `Skor konfluensi ${pair}: ${score}/100 (heuristik, bukan probabilitas menang). Ini peringatan saja—sistem tidak memblokir setup.${warnings.length > 0 ? ` Perlu diperhatikan: ${warnings.join("; ")}.` : " Tidak ada peringatan utama; tetap kelola risiko."}`,
+    note: `Skor konfluensi ${pair}: ${score}/100 (tren ${breakdown.trendScore}/100, kualitas entry ${breakdown.entryScore}/100; heuristik, bukan probabilitas menang). Ini peringatan saja—sistem tidak memblokir setup.${warnings.length > 0 ? ` Perlu diperhatikan: ${warnings.join("; ")}.` : " Tidak ada peringatan utama; tetap kelola risiko."}`,
   };
 }

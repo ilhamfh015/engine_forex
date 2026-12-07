@@ -33,6 +33,10 @@ function pairRow(overrides: Partial<AlertPairResult> = {}): AlertPairResult {
     direction: "BUY",
     score: 72,
     level: "High",
+    trendScore: 80,
+    trendLevel: "High",
+    entryScore: 58,
+    entryLevel: "Medium",
     aligned: true,
     green: true,
     entryPrice: 1.085,
@@ -121,9 +125,9 @@ test("buildReport marks green rows with levels and others with direction + score
   assert.equal(report.priority, "high");
   assert.equal(report.hasGreen, true);
   assert.match(report.body, /^FX Report — 19:00 WIB/);
-  assert.match(report.body, /🟢 EURUSD BUY 72/);
+  assert.match(report.body, /🟢 EURUSD · BUY · Total 72\n   Tren 80 · Kualitas entry 58/);
   assert.match(report.body, /Entry 1\.08500 · SL 1\.08200 · TP2 1\.09100 · RR 1:2\.00/);
-  assert.match(report.body, /⚪ GBPUSD SELL 55/);
+  assert.match(report.body, /⚪ GBPUSD · SELL · Total 55\n   Tren 80 · Kualitas entry 58/);
   assert.match(report.body, /⚪ USDJPY n\/a/);
 });
 
@@ -174,7 +178,7 @@ test("buildReport warns on a green pair when impactful news is still upcoming", 
     [event("2026-12-05T12:30:00Z", "USD", "CPI m/m", "HIGH")],
   );
 
-  assert.match(report.body, /🟢 EURUSD BUY 72 ⛔ 19:30 USD CPI m\/m/);
+  assert.match(report.body, /🟢 EURUSD · BUY · Total 72 · ⛔ 19:30 USD/);
 });
 
 test("buildReport prefers the next HIGH event over an earlier MEDIUM one", () => {
@@ -191,7 +195,7 @@ test("buildReport prefers the next HIGH event over an earlier MEDIUM one", () =>
     closedAt,
   );
 
-  assert.match(report.body, /🟢 EURUSD BUY 72 ⛔ 20:00 USD CPI m\/m/);
+  assert.match(report.body, /🟢 EURUSD · BUY · Total 72 · ⛔ 20:00 USD/);
 });
 
 test("buildReport does not warn on a green pair when the news already passed", () => {
@@ -201,8 +205,44 @@ test("buildReport does not warn on a green pair when the news already passed", (
     closedAt,
   );
 
-  assert.match(report.body, /🟢 EURUSD BUY 72\n/);
-  assert.doesNotMatch(report.body, /🟢 EURUSD BUY 72 ⛔/);
+  assert.match(report.body, /🟢 EURUSD · BUY · Total 72\n/);
+  assert.doesNotMatch(report.body, /🟢 EURUSD · BUY · Total 72.*⛔/);
+});
+
+test("buildReport always shows the news block, even when no pair is green", () => {
+  const report = buildReport(
+    [pairRow({ green: false, aligned: false, score: 50 })],
+    new Date("2026-12-05T12:00:00Z"),
+    [event("2026-12-05T12:30:00Z", "USD", "CPI m/m", "HIGH")],
+  );
+
+  assert.match(report.body, /Ringkas: 0 hijau, 1 belum, 1 berita berdampak\./);
+  assert.match(report.body, /📰 Berita berdampak 17:00–24:00 WIB\n⛔ 19:30 USD CPI m\/m/);
+  assert.ok(
+    report.body.indexOf("📰 Berita berdampak") < report.body.indexOf("⚪ EURUSD"),
+    "news must appear before the pair list",
+  );
+});
+
+test("buildReport summary reports green, other and news counts", () => {
+  const report = buildReport(
+    [pairRow(), pairRow({ pair: "GBPUSD", green: false, aligned: false, score: 50 })],
+    new Date("2026-12-05T12:00:00Z"),
+    [],
+  );
+
+  assert.match(report.body, /Ringkas: 1 hijau, 1 belum, tidak ada berita\./);
+});
+
+test("buildReport flags a strong trend with a weak entry", () => {
+  const report = buildReport(
+    [pairRow({ entryScore: 30, entryLevel: "Low" })],
+    new Date("2026-12-05T12:00:00Z"),
+    [],
+  );
+
+  assert.match(report.body, /🟢 EURUSD · BUY · Total 72\n   Tren 80 · Kualitas entry 30/);
+  assert.match(report.body, /Catatan: 1 tren kuat tapi entry belum pas\./);
 });
 
 test("buildReport states when there is no impactful news in the session", () => {
@@ -224,7 +264,7 @@ test("buildReport uses default priority when no pair is green", () => {
 
   assert.equal(report.priority, "default");
   assert.equal(report.hasGreen, false);
-  assert.doesNotMatch(report.body, /Entry /);
+  assert.doesNotMatch(report.body, /Entry 1\./);
 });
 
 test("formatWibTime converts UTC to WIB", () => {
