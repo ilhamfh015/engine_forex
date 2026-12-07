@@ -212,6 +212,37 @@ async function getEconomicCalendar(): Promise<EconomicEvent[]> {
   return calendarInFlight;
 }
 
+/** Currencies that can move the dashboard pairs. */
+const SESSION_CURRENCIES = ["USD", "EUR", "GBP", "JPY"] as const;
+
+/**
+ * Economic events for an explicit window, taken from the shared weekly
+ * calendar. Used by the alert report to show the session's impactful news.
+ * LOW-impact rows are dropped because they never change a trade decision.
+ * Never throws: a calendar outage returns null so the caller can say "data
+ * unavailable" instead of claiming there is no news.
+ */
+export async function getSessionEvents(start: Date, end: Date): Promise<EconomicEvent[] | null> {
+  let calendar: EconomicEvent[] = [];
+  try {
+    calendar = await getEconomicCalendar();
+  } catch (error) {
+    logger.warn({ error }, "Economic calendar unavailable for session news");
+    return null;
+  }
+
+  const startMs = start.getTime();
+  const endMs = end.getTime();
+  return calendar
+    .filter((event) => (SESSION_CURRENCIES as readonly string[]).includes(event.country))
+    .filter((event) => event.impact !== "LOW")
+    .filter((event) => {
+      const ms = Date.parse(event.scheduledAt);
+      return Number.isFinite(ms) && ms >= startMs && ms < endMs;
+    })
+    .sort((a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt));
+}
+
 async function fetchNews(pair: string): Promise<NewsRisk> {
   const profile = PAIR_NEWS_PROFILE[pair];
   if (!profile) throw new Error(`Unsupported pair for news: ${pair}`);

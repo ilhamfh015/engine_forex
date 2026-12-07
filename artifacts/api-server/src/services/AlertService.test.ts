@@ -11,11 +11,13 @@ import {
   isValidNtfyTopic,
   isWithinReportWindow,
   parseUtcCandleTime,
+  reportSessionWindow,
   runAlertReport,
   withTimeout,
   type AlertPairResult,
 } from "./AlertService.js";
 import type { Candle } from "./TwelveDataService.js";
+import type { EconomicEvent } from "./NewsService.js";
 
 function m15(datetime: string, open: number, high: number, low: number, close: number): Candle {
   return { datetime, open, high, low, close, volume: 10 };
@@ -123,6 +125,95 @@ test("buildReport marks green rows with levels and others with direction + score
   assert.match(report.body, /Entry 1\.08500 · SL 1\.08200 · TP2 1\.09100 · RR 1:2\.00/);
   assert.match(report.body, /⚪ GBPUSD SELL 55/);
   assert.match(report.body, /⚪ USDJPY n\/a/);
+});
+
+function event(
+  scheduledAt: string,
+  country: string,
+  title: string,
+  impact: "HIGH" | "MEDIUM" | "LOW",
+): EconomicEvent {
+  return { scheduledAt, country, title, impact, forecast: "", previous: "" };
+}
+
+test("reportSessionWindow covers 17:00–24:00 WIB, including after midnight", () => {
+  const evening = reportSessionWindow(new Date("2026-12-05T12:00:00Z")); // 19:00 WIB
+  assert.equal(evening.start.toISOString(), "2026-12-05T10:00:00.000Z");
+  assert.equal(evening.end.toISOString(), "2026-12-05T17:00:00.000Z");
+
+  const afterMidnight = reportSessionWindow(new Date("2026-12-05T17:05:00Z")); // 00:05 WIB
+  assert.equal(afterMidnight.start.toISOString(), "2026-12-05T10:00:00.000Z");
+  assert.equal(afterMidnight.end.toISOString(), "2026-12-05T17:00:00.000Z");
+});
+
+test("buildReport lists session news once, with impact icons and passed markers", () => {
+  const closedAt = new Date("2026-12-05T12:00:00Z"); // 19:00 WIB
+  const report = buildReport([pairRow()], closedAt, [
+    event("2026-12-05T10:30:00Z", "EUR", "ECB Lagarde Speaks", "MEDIUM"), // 17:30 WIB, passed
+    event("2026-12-05T12:30:00Z", "USD", "CPI m/m", "HIGH"), // 19:30 WIB
+    event("2026-12-05T12:30:00Z", "USD", "CPI m/m", "HIGH"), // duplicate
+    event("2026-12-05T14:00:00Z", "USD", "ISM Services PMI", "MEDIUM"), // 21:00 WIB
+    event("2026-12-05T15:00:00Z", "USD", "Minor data", "LOW"), // dropped
+    event("2026-12-05T18:00:00Z", "USD", "Next day event", "HIGH"), // 01:00 WIB, outside
+  ]);
+
+  assert.match(report.body, /📰 Berita berdampak 17:00–24:00 WIB \(✓ = sudah lewat\)/);
+  assert.match(report.body, /✓ 17:30 EUR ECB Lagarde Speaks/);
+  assert.match(report.body, /⛔ 19:30 USD CPI m\/m/);
+  assert.match(report.body, /⚠️ 21:00 USD ISM Services PMI/);
+  assert.doesNotMatch(report.body, /Minor data/);
+  assert.doesNotMatch(report.body, /Next day event/);
+  assert.equal((report.body.match(/CPI m\/m/g) ?? []).length, 1);
+});
+
+test("buildReport warns on a green pair when impactful news is still upcoming", () => {
+  const closedAt = new Date("2026-12-05T12:00:00Z"); // 19:00 WIB
+  const report = buildReport(
+    [pairRow({ newsEvents: [event("2026-12-05T12:30:00Z", "USD", "CPI m/m", "HIGH")] })],
+    closedAt,
+    [event("2026-12-05T12:30:00Z", "USD", "CPI m/m", "HIGH")],
+  );
+
+  assert.match(report.body, /🟢 EURUSD BUY 72 ⛔ 19:30 USD CPI m\/m/);
+});
+
+test("buildReport prefers the next HIGH event over an earlier MEDIUM one", () => {
+  const closedAt = new Date("2026-12-05T12:00:00Z"); // 19:00 WIB
+  const report = buildReport(
+    [
+      pairRow({
+        newsEvents: [
+          event("2026-12-05T12:15:00Z", "USD", "Fed Speech", "MEDIUM"), // 19:15 WIB
+          event("2026-12-05T13:00:00Z", "USD", "CPI m/m", "HIGH"), // 20:00 WIB
+        ],
+      }),
+    ],
+    closedAt,
+  );
+
+  assert.match(report.body, /🟢 EURUSD BUY 72 ⛔ 20:00 USD CPI m\/m/);
+});
+
+test("buildReport does not warn on a green pair when the news already passed", () => {
+  const closedAt = new Date("2026-12-05T12:00:00Z"); // 19:00 WIB
+  const report = buildReport(
+    [pairRow({ newsEvents: [event("2026-12-05T10:30:00Z", "USD", "CPI m/m", "HIGH")] })],
+    closedAt,
+  );
+
+  assert.match(report.body, /🟢 EURUSD BUY 72\n/);
+  assert.doesNotMatch(report.body, /🟢 EURUSD BUY 72 ⛔/);
+});
+
+test("buildReport states when there is no impactful news in the session", () => {
+  const report = buildReport([pairRow()], new Date("2026-12-05T12:00:00Z"), []);
+  assert.match(report.body, /📰 Berita berdampak 17:00–24:00 WIB: tidak ada\./);
+});
+
+test("buildReport reports unavailable calendar data instead of claiming no news", () => {
+  const report = buildReport([pairRow()], new Date("2026-12-05T12:00:00Z"), null);
+  assert.match(report.body, /📰 Berita berdampak 17:00–24:00 WIB: data kalender tidak tersedia\./);
+  assert.doesNotMatch(report.body, /tidak ada\./);
 });
 
 test("buildReport uses default priority when no pair is green", () => {

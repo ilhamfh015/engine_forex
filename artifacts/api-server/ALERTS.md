@@ -9,17 +9,31 @@ score, threshold, or setup status is changed.
 ```
 FX Report — 19:00 WIB
 
-🟢 EURUSD BUY 72
+🟢 EURUSD BUY 72 ⛔ 19:30 USD CPI m/m
    Entry 1.08500 · SL 1.08200 · TP2 1.09100 · RR 1:2.00
 ⚪ GBPUSD SELL 55
 ⚪ USDJPY BUY 48
 ⚪ XAUUSD n/a
 ⚪ BTCUSD SELL 41
+
+📰 Berita berdampak 17:00–24:00 WIB (✓ = sudah lewat)
+✓ 17:30 EUR ECB Lagarde Speaks
+⛔ 19:30 USD CPI m/m
+⚠️ 21:00 USD ISM Services PMI
 ```
 
 - 🟢 = H1 and M15 both `TRENDING` in the same direction **and** score ≥ 60.
 - ⚪ = every other pair, with its current direction and score.
 - `n/a` = that pair failed to load; the rest of the report is still delivered.
+- `⛔` / `⚠️` on a green row = a HIGH / MEDIUM impact event for that pair's
+  currencies has not passed yet. The full title is in the news block below, so
+  a green signal during news is easy to skip.
+- 📰 = impactful events (HIGH/MEDIUM) from the Forex Factory calendar for the
+  17:00–24:00 WIB session, deduplicated across pairs. `✓` = already passed,
+  `⛔` = HIGH impact, `⚠️` = MEDIUM impact. LOW-impact events are omitted, and
+  only USD, EUR, GBP and JPY events are shown (the dashboard pairs' currencies).
+  If the calendar cannot be fetched, the block says
+  `data kalender tidak tersedia` instead of claiming there is no news.
 - Notification priority is `high` when at least one pair is green, otherwise
   normal.
 

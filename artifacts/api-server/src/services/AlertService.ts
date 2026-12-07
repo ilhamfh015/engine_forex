@@ -28,7 +28,13 @@ import {
   TIMEFRAME_MS,
   type Candle,
 } from "./TwelveDataService.js";
-import { getNewsRisk } from "./NewsService.js";
+import {
+  getNewsRisk,
+  getSessionEvents,
+  type EconomicEvent,
+  type NewsImpact,
+  type NewsRiskStatus,
+} from "./NewsService.js";
 import { logger } from "../lib/logger.js";
 
 /** A pair is "green" when both timeframes are trending in the same direction and the score clears this bar. */
@@ -123,6 +129,24 @@ export function formatWibTime(value: Date): string {
 }
 
 /**
+ * The trading session covered by the report: 17:00–24:00 WIB. Used both to
+ * filter the impactful news shown in the message and to label it. After
+ * midnight (00:00–00:14) the same evening session is still returned.
+ */
+export function reportSessionWindow(reference: Date): { start: Date; end: Date } {
+  const wib = wibDate(reference);
+  let startMs = Date.UTC(
+    wib.getUTCFullYear(),
+    wib.getUTCMonth(),
+    wib.getUTCDate(),
+    17,
+    0,
+  ) - WIB_OFFSET_MS;
+  if (reference.getTime() < startMs) startMs -= 24 * 60 * 60 * 1000;
+  return { start: new Date(startMs), end: new Date(startMs + 7 * 60 * 60 * 1000) };
+}
+
+/**
  * The report window is 17:00–00:14 WIB. The 00:00 candle is the last one of the
  * session; the minutes after 00:14 belong to the next day and stay silent, so a
  * plain "every 15 minutes" scheduler produces exactly one report after midnight.
@@ -153,6 +177,10 @@ export interface AlertPairResult {
   riskRewardRatio?: number;
   /** Open time (UTC) of the newest closed M15 candle used for this read. */
   candleTime?: string;
+  newsStatus?: NewsRiskStatus;
+  newsHeadline?: string;
+  /** Impactful calendar events for this pair's currencies. */
+  newsEvents?: EconomicEvent[];
 }
 
 export function isGreen(aligned: boolean, score: number): boolean {
@@ -240,6 +268,9 @@ async function analyzePairNow(pair: SupportedPair): Promise<AlertPairResult> {
     tp2: setup.tp2,
     riskRewardRatio: setup.riskRewardRatio,
     candleTime: closedM15[closedM15.length - 1]?.datetime,
+    newsStatus: newsRisk.status,
+    newsHeadline: newsRisk.headline,
+    newsEvents: newsRisk.upcomingEvents,
   };
 }
 
@@ -258,7 +289,83 @@ function formatLevel(pair: SupportedPair, value: number | undefined): string {
   return value.toFixed(decimals);
 }
 
-export function buildReport(pairs: AlertPairResult[], closedAt: Date): AlertReport {
+const IMPACT_ICON: Record<NewsImpact, string> = {
+  HIGH: "⛔",
+  MEDIUM: "⚠️",
+  LOW: "·",
+};
+
+function formatEventTime(scheduledAt: string): string {
+  const ms = Date.parse(scheduledAt);
+  return Number.isFinite(ms) ? formatWibTime(new Date(ms)) : "--:--";
+}
+
+function shorten(value: string, max: number): string {
+  return value.length > max ? `${value.slice(0, max - 1)}…` : value;
+}
+
+/**
+ * The event to warn about on a green row: the earliest HIGH-impact event left
+ * in the session, otherwise the earliest MEDIUM one.
+ */
+function nextPairEvent(row: AlertPairResult, reference: Date): EconomicEvent | undefined {
+  const { end } = reportSessionWindow(reference);
+  const upcoming = (row.newsEvents ?? [])
+    .filter((event) => event.impact !== "LOW")
+    .filter((event) => {
+      const ms = Date.parse(event.scheduledAt);
+      return ms >= reference.getTime() && ms < end.getTime();
+    })
+    .sort((a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt));
+  return upcoming.find((event) => event.impact === "HIGH") ?? upcoming[0];
+}
+
+/**
+ * The 17:00–24:00 WIB news block. Events are deduplicated across pairs and
+ * passed ones are marked with ✓ so the trader can see the whole evening.
+ */
+export function buildNewsSection(events: EconomicEvent[] | null, reference: Date): string {
+  if (events === null) {
+    return "📰 Berita berdampak 17:00–24:00 WIB: data kalender tidak tersedia.";
+  }
+
+  const { start, end } = reportSessionWindow(reference);
+  const seen = new Set<string>();
+  const rows = events
+    .filter((event) => event.impact !== "LOW")
+    .filter((event) => {
+      const ms = Date.parse(event.scheduledAt);
+      return Number.isFinite(ms) && ms >= start.getTime() && ms < end.getTime();
+    })
+    .sort((a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt))
+    .filter((event) => {
+      const key = `${event.scheduledAt}|${event.country}|${event.title}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+
+  if (rows.length === 0) {
+    return "📰 Berita berdampak 17:00–24:00 WIB: tidak ada.";
+  }
+
+  const hasPassed = rows.some((event) => Date.parse(event.scheduledAt) < reference.getTime());
+  const header = hasPassed
+    ? "📰 Berita berdampak 17:00–24:00 WIB (✓ = sudah lewat)"
+    : "📰 Berita berdampak 17:00–24:00 WIB";
+  const body = rows.map((event) => {
+    const ms = Date.parse(event.scheduledAt);
+    const icon = ms < reference.getTime() ? "✓" : IMPACT_ICON[event.impact];
+    return `${icon} ${formatEventTime(event.scheduledAt)} ${event.country} ${event.title}`;
+  });
+  return [header, ...body].join("\n");
+}
+
+export function buildReport(
+  pairs: AlertPairResult[],
+  closedAt: Date,
+  sessionEvents: EconomicEvent[] | null = [],
+): AlertReport {
   const time = formatWibTime(closedAt);
   const lines: string[] = [`FX Report — ${time} WIB`, ""];
   let hasGreen = false;
@@ -275,7 +382,12 @@ export function buildReport(pairs: AlertPairResult[], closedAt: Date): AlertRepo
     }
 
     hasGreen = true;
-    lines.push(`🟢 ${row.pair} ${row.direction} ${row.score}`);
+    const event = nextPairEvent(row, closedAt);
+    const warning = event
+      ? ` ${IMPACT_ICON[event.impact]} ${formatEventTime(event.scheduledAt)}` +
+        ` ${event.country} ${shorten(event.title, 28)}`
+      : "";
+    lines.push(`🟢 ${row.pair} ${row.direction} ${row.score}${warning}`);
     lines.push(
       `   Entry ${formatLevel(row.pair, row.entryPrice)}` +
         ` · SL ${formatLevel(row.pair, row.stopLoss)}` +
@@ -283,6 +395,8 @@ export function buildReport(pairs: AlertPairResult[], closedAt: Date): AlertRepo
         ` · RR 1:${row.riskRewardRatio?.toFixed(2) ?? "n/a"}`,
     );
   }
+
+  lines.push("", buildNewsSection(sessionEvents, closedAt));
 
   return {
     title: `FX Report ${time} WIB`,
@@ -386,7 +500,14 @@ export async function runAlertReport(options: AlertRunOptions = {}): Promise<Ale
     throw new Error("NTFY_TOPIC belum diset atau tidak valid.");
   }
 
-  const pairs = await Promise.all(SUPPORTED_PAIRS.map((pair) => analyzePairForAlert(pair)));
+  const session = reportSessionWindow(now);
+  const [pairs, sessionEvents] = await Promise.all([
+    Promise.all(SUPPORTED_PAIRS.map((pair) => analyzePairForAlert(pair))),
+    getSessionEvents(session.start, session.end).catch((error) => {
+      logger.warn({ error }, "Session news unavailable");
+      return null;
+    }),
+  ]);
 
   const newestCandle = pairs
     .filter((row) => row.ok && row.candleTime)
@@ -397,7 +518,7 @@ export async function runAlertReport(options: AlertRunOptions = {}): Promise<Ale
     ? new Date(parseUtcCandleTime(newestCandle) + TIMEFRAME_MS.M15)
     : now;
 
-  const report = buildReport(pairs, closedAt);
+  const report = buildReport(pairs, closedAt, sessionEvents);
 
   if (!dryRun) {
     await publishNtfy(options.topic as string, report, options.dashboardUrl);
