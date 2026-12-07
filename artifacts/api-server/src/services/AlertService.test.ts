@@ -105,7 +105,8 @@ test("aggregateH1FromM15 accepts unsorted input within an hour", () => {
 });
 
 test("isGreen requires alignment and the score threshold", () => {
-  assert.equal(isGreen(true, GREEN_SCORE_THRESHOLD), true);
+  assert.equal(isGreen(true, GREEN_SCORE_THRESHOLD + 1), true);
+  assert.equal(isGreen(true, GREEN_SCORE_THRESHOLD), false);
   assert.equal(isGreen(true, GREEN_SCORE_THRESHOLD - 1), false);
   assert.equal(isGreen(false, 100), false);
 });

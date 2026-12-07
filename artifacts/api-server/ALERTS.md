@@ -44,7 +44,7 @@ Tren: 60 | Entry: 40 | Total: 41
   candle, momentum and planned RR. Both are 0–100 and do not change the overall
   `Total` score.
 - Green means H1 and M15 both `TRENDING` in the same direction **and** the
-  overall score is ≥ 60. A high `Tren` with a low `Entry` means the direction is
+  overall score is > 60. A high `Tren` with a low `Entry` means the direction is
   clear but the price is not in a good entry area yet.
 - `n/a` = that pair failed to load; the rest of the report is still delivered.
 - `⛔` / `⚠️` on a green row = a HIGH / MEDIUM impact event for that pair's

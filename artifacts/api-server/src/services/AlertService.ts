@@ -193,7 +193,7 @@ export interface AlertPairResult {
 }
 
 export function isGreen(aligned: boolean, score: number): boolean {
-  return aligned && score >= GREEN_SCORE_THRESHOLD;
+  return aligned && score > GREEN_SCORE_THRESHOLD;
 }
 
 /** Resolve with the promise, or reject once `ms` elapses. Keeps callers bounded. */
