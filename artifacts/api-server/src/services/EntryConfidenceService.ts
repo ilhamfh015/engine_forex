@@ -204,25 +204,41 @@ export function calculateConfidence(
 ): ConfidenceResult {
   const bias = h1Trend.direction;
   const atr = calcATR(candles, 14);
-  const timeframeAligned =
+
+  // Strict alignment drives READY/CAUTION gating in TradeSetupService.
+  const timeframeAlignedStrict =
     h1Trend.marketState === "TRENDING" &&
     m15Trend.marketState === "TRENDING" &&
     h1Trend.direction === m15Trend.direction;
+
+  // Relaxed alignment is used ONLY for scoring/checklist (trendScore).
+  // This helps the UI interpret TRANSITION regimes as still meaningful
+  // direction context, while keeping entry gating strict.
+  const timeframeAlignedForScore =
+    h1Trend.direction === m15Trend.direction &&
+    h1Trend.marketState !== "RANGING" &&
+    m15Trend.marketState !== "RANGING";
   const structureAligned =
     h1Trend.structure === (bias === "BUY" ? "HH-HL" : "LH-LL") &&
     m15Trend.structure === (bias === "BUY" ? "HH-HL" : "LH-LL");
-  const dmiAligned =
-    (bias === "BUY"
-      ? h1Trend.diPlus > h1Trend.diMinus && m15Trend.diPlus > m15Trend.diMinus
-      : h1Trend.diMinus > h1Trend.diPlus && m15Trend.diMinus > m15Trend.diPlus) &&
-    h1Trend.adx >= 20 &&
-    m15Trend.adx >= 20 &&
-    h1Trend.adxSlope > -3 &&
-    m15Trend.adxSlope > -3;
+
+  // Trend-strength support (advisory only):
+  // The market can enter a TRANSITION regime where DI direction pressure
+  // disagrees with structural/EMA direction. If we require strict DI
+  // dominance on both timeframes, the whole trendScore collapses to 0.
+  //
+  // To preserve nonzero trend context without changing direction logic,
+  // we treat this as a strength filter based on ADX level + ADX slope,
+  // and accept when at least one timeframe meets the criteria.
+  const ADX_SUPPORT_MIN = 15;
+  const ADX_SLOPE_MIN = -4;
+  const h1StrengthOk = h1Trend.adx >= ADX_SUPPORT_MIN && h1Trend.adxSlope > ADX_SLOPE_MIN;
+  const m15StrengthOk = m15Trend.adx >= ADX_SUPPORT_MIN && m15Trend.adxSlope > ADX_SLOPE_MIN;
+  const dmiAligned = h1StrengthOk || m15StrengthOk;
   const newsControlled = newsRisk.riskScore < 35 && newsRisk.status === "CLEAR";
 
   const checklist: ChecklistItem[] = [
-    { label: "Alignment H1/M15",     passed: timeframeAligned,                        weight: 0.20 },
+    { label: "Alignment H1/M15",     passed: timeframeAlignedForScore,              weight: 0.20 },
     { label: "Struktur HH-HL/LH-LL", passed: structureAligned,                        weight: 0.15 },
     { label: "DMI + ADX Mendukung",  passed: dmiAligned,                             weight: 0.15 },
     { label: "Harga di Value Zone",  passed: checkNearHLLH(candles, bias, atr),       weight: 0.13 },
@@ -247,7 +263,7 @@ export function calculateConfidence(
   const tradeAllowed = true;
 
   const warnings = [
-    !timeframeAligned ? "arah/state H1-M15 belum selaras" : "",
+    !timeframeAlignedStrict ? "arah/state H1-M15 belum selaras" : "",
     !structureAligned ? "struktur swing belum mendukung penuh" : "",
     !dmiAligned ? "DMI/ADX belum mendukung penuh" : "",
     !checklist[3].passed ? "harga belum dekat zona value" : "",
@@ -263,7 +279,7 @@ export function calculateConfidence(
     level,
     ...breakdown,
     checklist,
-    timeframeAligned,
+    timeframeAligned: timeframeAlignedStrict,
     tradeAllowed,
     note: `Skor konfluensi ${pair}: ${score}/100 (tren ${breakdown.trendScore}/100, kualitas entry ${breakdown.entryScore}/100; heuristik, bukan probabilitas menang). Ini peringatan saja—sistem tidak memblokir setup.${warnings.length > 0 ? ` Perlu diperhatikan: ${warnings.join("; ")}.` : " Tidak ada peringatan utama; tetap kelola risiko."}`,
   };
