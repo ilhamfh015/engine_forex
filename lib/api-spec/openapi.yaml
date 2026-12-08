@@ -134,7 +134,20 @@ components:
         direction:
           type: string
           enum: [BUY, SELL]
-          description: Trend direction
+          description: Legacy scan direction; check lean + directionValid before calling it a trend
+        lean:
+          type: string
+          enum: [BUY, SELL, NONE]
+          description: Honest directional lean; NONE means no consensus
+        directionValid:
+          type: boolean
+          description: Whether a directional consensus exists; not by itself confirmed trending
+        directionSource:
+          type: string
+          enum: [STRUCTURE_EMA_DMI_MOMENTUM, NONE, INSUFFICIENT_DATA]
+        dataQuality:
+          type: string
+          enum: [OK, INSUFFICIENT_DATA]
         structure:
           type: string
           description: Market structure label (e.g. HH-HL or LH-LL)
@@ -171,11 +184,27 @@ components:
           description: Last close price used for analysis
         marketState:
           type: string
-          enum: [TRENDING, TRANSITION, RANGING]
-          description: Whether the timeframe is trending, transitioning, or ranging
+          enum: [TRENDING, TRANSITION, RANGING, INSUFFICIENT_DATA]
+          description: Whether the timeframe is trending, transitioning, ranging, or lacks valid data
         candleTime:
           type: string
           description: Timestamp of the last closed candle used
+        hardConflict:
+          type: boolean
+          description: Whether confirmed structural evidence points in contradictory directions
+        supportingSignals:
+          type: integer
+          description: Number of structure/EMA/momentum/DMI components matching the scan direction
+        evidence:
+          type: object
+          additionalProperties: true
+          description: Component directions, conflicts, and score evidence
+        candleCount:
+          type: integer
+          description: Number of valid closed candles used
+        minimumRequiredCandles:
+          type: integer
+          description: Minimum closed candles required before direction/scoring is marked available
       required:
         - direction
         - structure
@@ -232,9 +261,18 @@ components:
         tp3:
           type: number
           description: Take-profit 3 (up to 1:3 RR, capped by nearby opposing structure)
+        riskRewardRatioTp1:
+          type: number
+          description: Planned reward/risk ratio from entry to TP1
+        riskRewardRatioTp2:
+          type: number
+          description: Planned reward/risk ratio from entry to TP2
+        riskRewardRatioTp3:
+          type: number
+          description: Planned reward/risk ratio from entry to TP3
         riskRewardRatio:
           type: number
-          description: Planned reward/risk ratio from the entry midpoint to TP2
+          description: Backward-compatible alias for riskRewardRatioTp2; planned reward/risk to TP2
         riskPoints:
           type: number
           description: Risk in price points (entry zone mid to SL)
@@ -254,6 +292,9 @@ components:
         - tp1
         - tp2
         - tp3
+        - riskRewardRatioTp1
+        - riskRewardRatioTp2
+        - riskRewardRatioTp3
         - riskRewardRatio
         - riskPoints
         - pipSize
@@ -271,6 +312,31 @@ components:
         weight:
           type: number
           description: Weight of this condition in the confidence score (0-1)
+        scoreContribution:
+          type: number
+          description: Contribution already added to overall score, in score points
+        maxContribution:
+          type: number
+          description: Maximum contribution for this condition, in score points
+        actualValue:
+          oneOf:
+            - type: string
+            - type: number
+            - type: boolean
+          description: Observed value used for this check
+        requiredThreshold:
+          type: string
+          description: Threshold or condition required to pass
+        reason:
+          type: string
+          description: Human-readable reason this check passed or failed
+        timeframe:
+          type: string
+          description: Timeframe(s) evaluated
+        components:
+          type: object
+          additionalProperties: true
+          description: Separate internals hidden by a boolean
       required:
         - label
         - passed
@@ -374,6 +440,15 @@ components:
         bias:
           type: string
           enum: [BUY, SELL]
+          description: Legacy raw H1 scan direction; check lean + tradableDirection
+        lean:
+          type: string
+          enum: [BUY, SELL, NONE]
+          description: Current H1 directional lean
+        tradableDirection:
+          type: string
+          enum: [BUY, SELL, NONE]
+          description: Non-NONE only when H1/M15 are confirmed and aligned
         confidence:
           type: number
           description: Heuristic confluence score 0-100; not a win probability
@@ -385,6 +460,8 @@ components:
           description: Multi-line narrative explaining the bias
       required:
         - bias
+        - lean
+        - tradableDirection
         - confidence
         - confidenceLevel
         - reason
@@ -426,6 +503,47 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ChecklistItem"
+        passedChecks:
+          type: array
+          items:
+            type: string
+        failedChecks:
+          type: array
+          items:
+            type: string
+        missingChecks:
+          type: array
+          items:
+            type: string
+        reasons:
+          type: array
+          items:
+            type: string
+        warnings:
+          type: array
+          items:
+            type: string
+        evidence:
+          type: object
+          additionalProperties: true
+        scoreType:
+          type: string
+          enum: [confluence]
+        probabilityCalibrated:
+          type: boolean
+        scoreAvailable:
+          type: boolean
+        confluenceScore:
+          type: number
+        confluenceLevel:
+          type: string
+          enum: [High, Medium, Low]
+        dataQuality:
+          type: string
+          enum: [OK, INSUFFICIENT_DATA]
+        scoreBreakdown:
+          type: object
+          additionalProperties: true
         summary:
           $ref: "#/components/schemas/MarketSummary"
         timeframeAligned:
@@ -454,6 +572,19 @@ components:
         - entryScore
         - entryLevel
         - checklist
+        - passedChecks
+        - failedChecks
+        - missingChecks
+        - reasons
+        - warnings
+        - evidence
+        - scoreType
+        - probabilityCalibrated
+        - scoreAvailable
+        - confluenceScore
+        - confluenceLevel
+        - dataQuality
+        - scoreBreakdown
         - summary
         - timeframeAligned
         - tradeAllowed

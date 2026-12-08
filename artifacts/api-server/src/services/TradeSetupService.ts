@@ -23,6 +23,8 @@ import type { MarketState, TrendDirection } from "./MarketStructureService.js";
 import type { ChecklistItem } from "./EntryConfidenceService.js";
 import type { NewsRiskStatus } from "./NewsService.js";
 
+export type { ChecklistItem } from "./EntryConfidenceService.js";
+
 export type TradeSetupStatus = "READY" | "WAIT" | "CAUTION";
 
 export interface TradeSetup {
@@ -38,6 +40,10 @@ export interface TradeSetup {
   tp1: number;
   tp2: number;
   tp3: number;
+  /** Planned reward/risk from entry to TP1; riskRewardRatio remains TP2 for compatibility. */
+  riskRewardRatioTp1: number;
+  riskRewardRatioTp2: number;
+  riskRewardRatioTp3: number;
   riskRewardRatio: number;
   riskPoints: number;
   pipSize: number;
@@ -156,32 +162,56 @@ export function buildTradeSetup(
     : fix(Math.max(structuralStop, entryPrice + minimumRiskDistance));
   const risk = Math.abs(entryPrice - stopLoss);
 
-  const targetReference = direction === "BUY"
+  const scanReference = direction === "BUY"
     ? Math.max(entryPrice, currentPrice)
     : Math.min(entryPrice, currentPrice);
-  const nextResistance = swingHighs
-    .filter((high) => high > targetReference)
-    .sort((a, b) => a - b)[0];
-  const nextSupport = swingLows
-    .filter((low) => low < targetReference)
-    .sort((a, b) => b - a)[0];
-  const capTarget = (rawTarget: number) => {
-    if (direction === "BUY" && nextResistance !== undefined) {
-      return fix(Math.min(nextResistance, rawTarget));
-    }
-    if (direction === "SELL" && nextSupport !== undefined) {
-      return fix(Math.max(nextSupport, rawTarget));
-    }
-    return fix(rawTarget);
-  };
-  const tp1 = capTarget(direction === "BUY" ? entryPrice + risk : entryPrice - risk);
-  const tp2 = capTarget(direction === "BUY" ? entryPrice + 2 * risk : entryPrice - 2 * risk);
-  const tp3 = capTarget(direction === "BUY" ? entryPrice + 3 * risk : entryPrice - 3 * risk);
+  const epsilon = 1e-12;
+  const opposingHighs = direction === "BUY"
+    ? swingHighs.filter((high) => high > scanReference + epsilon).sort((a, b) => a - b)
+    : [];
+  const opposingLows = direction === "SELL"
+    ? swingLows.filter((low) => low < scanReference - epsilon).sort((a, b) => b - a)
+    : [];
 
-  // RR describes the planned entry midpoint to TP2, including structural caps.
-  const riskRewardRatio = Number(
-    ((direction === "BUY" ? tp2 - entryPrice : entryPrice - tp2) / risk).toFixed(2),
+  // Cap EACH target by blocking structure encountered before that target.
+  // Reusing one nearest swing for TP1+TP2+TP3 collapses all targets together.
+  // Levels between previous targets are scanned separately for every leg;
+  // ordered output is preserved without inventing targets beyond structure.
+  const targets: number[] = [];
+  let previousTarget = entryPrice;
+  for (let multiple = 1; multiple <= 3; multiple += 1) {
+    const rawTarget = direction === "BUY"
+      ? entryPrice + multiple * risk
+      : entryPrice - multiple * risk;
+    let blockingLevel: number | undefined;
+
+    if (direction === "BUY") {
+      blockingLevel = opposingHighs.find((level) =>
+        level > previousTarget + epsilon &&
+        level < rawTarget - epsilon
+      );
+    } else {
+      blockingLevel = opposingLows.find((level) =>
+        level < previousTarget - epsilon &&
+        level > rawTarget + epsilon
+      );
+    }
+
+    const target = blockingLevel ?? rawTarget;
+    targets.push(fix(target));
+    previousTarget = target;
+  }
+
+  const [tp1, tp2, tp3] = targets;
+  const rewardRisk = (target: number) => Number(
+    ((direction === "BUY" ? target - entryPrice : entryPrice - target) / risk).toFixed(2),
   );
+
+  const riskRewardRatioTp1 = rewardRisk(tp1);
+  const riskRewardRatioTp2 = rewardRisk(tp2);
+  const riskRewardRatioTp3 = rewardRisk(tp3);
+  // Backward-compatible name: RR describes entry midpoint to TP2.
+  const riskRewardRatio = riskRewardRatioTp2;
 
   const aligned = h1State === "TRENDING" && m15State === "TRENDING" && direction === m15Direction;
   const inZone = currentPrice >= entryZoneMin && currentPrice <= entryZoneMax;
@@ -220,6 +250,9 @@ export function buildTradeSetup(
     tp1,
     tp2,
     tp3,
+    riskRewardRatioTp1,
+    riskRewardRatioTp2,
+    riskRewardRatioTp3,
     riskRewardRatio,
     riskPoints: fix(risk),
     pipSize,

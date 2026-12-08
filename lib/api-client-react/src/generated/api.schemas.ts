@@ -14,7 +14,7 @@ export interface ErrorResponse {
 }
 
 /**
- * Trend direction
+ * Legacy scan direction; check lean + directionValid before calling it a trend
  */
 export type TrendDataDirection = typeof TrendDataDirection[keyof typeof TrendDataDirection];
 
@@ -22,6 +22,35 @@ export type TrendDataDirection = typeof TrendDataDirection[keyof typeof TrendDat
 export const TrendDataDirection = {
   BUY: 'BUY',
   SELL: 'SELL',
+} as const;
+
+/**
+ * Honest directional lean; NONE means no consensus
+ */
+export type TrendDataLean = typeof TrendDataLean[keyof typeof TrendDataLean];
+
+
+export const TrendDataLean = {
+  BUY: 'BUY',
+  SELL: 'SELL',
+  NONE: 'NONE',
+} as const;
+
+export type TrendDataDirectionSource = typeof TrendDataDirectionSource[keyof typeof TrendDataDirectionSource];
+
+
+export const TrendDataDirectionSource = {
+  STRUCTURE_EMA_DMI_MOMENTUM: 'STRUCTURE_EMA_DMI_MOMENTUM',
+  NONE: 'NONE',
+  INSUFFICIENT_DATA: 'INSUFFICIENT_DATA',
+} as const;
+
+export type TrendDataDataQuality = typeof TrendDataDataQuality[keyof typeof TrendDataDataQuality];
+
+
+export const TrendDataDataQuality = {
+  OK: 'OK',
+  INSUFFICIENT_DATA: 'INSUFFICIENT_DATA',
 } as const;
 
 /**
@@ -39,7 +68,7 @@ export const TrendDataStrength = {
 } as const;
 
 /**
- * Whether the timeframe is trending, transitioning, or ranging
+ * Whether the timeframe is trending, transitioning, ranging, or lacks valid data
  */
 export type TrendDataMarketState = typeof TrendDataMarketState[keyof typeof TrendDataMarketState];
 
@@ -48,14 +77,26 @@ export const TrendDataMarketState = {
   TRENDING: 'TRENDING',
   TRANSITION: 'TRANSITION',
   RANGING: 'RANGING',
+  INSUFFICIENT_DATA: 'INSUFFICIENT_DATA',
 } as const;
+
+/**
+ * Component directions, conflicts, and score evidence
+ */
+export type TrendDataEvidence = { [key: string]: unknown };
 
 /**
  * Trend direction with market structure explanation
  */
 export interface TrendData {
-  /** Trend direction */
+  /** Legacy scan direction; check lean + directionValid before calling it a trend */
   direction: TrendDataDirection;
+  /** Honest directional lean; NONE means no consensus */
+  lean?: TrendDataLean;
+  /** Whether a directional consensus exists; not by itself confirmed trending */
+  directionValid?: boolean;
+  directionSource?: TrendDataDirectionSource;
+  dataQuality?: TrendDataDataQuality;
   /** Market structure label (e.g. HH-HL or LH-LL) */
   structure: string;
   /** Short description of current market structure */
@@ -78,10 +119,20 @@ export interface TrendData {
   emaSlow: number;
   /** Last close price used for analysis */
   currentPrice: number;
-  /** Whether the timeframe is trending, transitioning, or ranging */
+  /** Whether the timeframe is trending, transitioning, ranging, or lacks valid data */
   marketState: TrendDataMarketState;
   /** Timestamp of the last closed candle used */
   candleTime: string;
+  /** Whether confirmed structural evidence points in contradictory directions */
+  hardConflict?: boolean;
+  /** Number of structure/EMA/momentum/DMI components matching the scan direction */
+  supportingSignals?: number;
+  /** Component directions, conflicts, and score evidence */
+  evidence?: TrendDataEvidence;
+  /** Number of valid closed candles used */
+  candleCount?: number;
+  /** Minimum closed candles required before direction/scoring is marked available */
+  minimumRequiredCandles?: number;
 }
 
 export type TradeSetupDirection = typeof TradeSetupDirection[keyof typeof TradeSetupDirection];
@@ -127,13 +178,24 @@ export interface TradeSetup {
   tp2: number;
   /** Take-profit 3 (up to 1:3 RR, capped by nearby opposing structure) */
   tp3: number;
-  /** Planned reward/risk ratio from the entry midpoint to TP2 */
+  /** Planned reward/risk ratio from entry to TP1 */
+  riskRewardRatioTp1: number;
+  /** Planned reward/risk ratio from entry to TP2 */
+  riskRewardRatioTp2: number;
+  /** Planned reward/risk ratio from entry to TP3 */
+  riskRewardRatioTp3: number;
+  /** Backward-compatible alias for riskRewardRatioTp2; planned reward/risk to TP2 */
   riskRewardRatio: number;
   /** Risk in price points (entry zone mid to SL) */
   riskPoints: number;
   /** Pip/point size for this instrument */
   pipSize: number;
 }
+
+/**
+ * Separate internals hidden by a boolean
+ */
+export type ChecklistItemComponents = { [key: string]: unknown };
 
 /**
  * Single entry analysis condition
@@ -145,6 +207,20 @@ export interface ChecklistItem {
   passed: boolean;
   /** Weight of this condition in the confidence score (0-1) */
   weight: number;
+  /** Contribution already added to overall score, in score points */
+  scoreContribution?: number;
+  /** Maximum contribution for this condition, in score points */
+  maxContribution?: number;
+  /** Observed value used for this check */
+  actualValue?: string | number | boolean;
+  /** Threshold or condition required to pass */
+  requiredThreshold?: string;
+  /** Human-readable reason this check passed or failed */
+  reason?: string;
+  /** Timeframe(s) evaluated */
+  timeframe?: string;
+  /** Separate internals hidden by a boolean */
+  components?: ChecklistItemComponents;
 }
 
 export type NewsItemImpact = typeof NewsItemImpact[keyof typeof NewsItemImpact];
@@ -214,12 +290,39 @@ export interface NewsRisk {
   upcomingEvents: EconomicEvent[];
 }
 
+/**
+ * Legacy raw H1 scan direction; check lean + tradableDirection
+ */
 export type MarketSummaryBias = typeof MarketSummaryBias[keyof typeof MarketSummaryBias];
 
 
 export const MarketSummaryBias = {
   BUY: 'BUY',
   SELL: 'SELL',
+} as const;
+
+/**
+ * Current H1 directional lean
+ */
+export type MarketSummaryLean = typeof MarketSummaryLean[keyof typeof MarketSummaryLean];
+
+
+export const MarketSummaryLean = {
+  BUY: 'BUY',
+  SELL: 'SELL',
+  NONE: 'NONE',
+} as const;
+
+/**
+ * Non-NONE only when H1/M15 are confirmed and aligned
+ */
+export type MarketSummaryTradableDirection = typeof MarketSummaryTradableDirection[keyof typeof MarketSummaryTradableDirection];
+
+
+export const MarketSummaryTradableDirection = {
+  BUY: 'BUY',
+  SELL: 'SELL',
+  NONE: 'NONE',
 } as const;
 
 export type MarketSummaryConfidenceLevel = typeof MarketSummaryConfidenceLevel[keyof typeof MarketSummaryConfidenceLevel];
@@ -235,7 +338,12 @@ export const MarketSummaryConfidenceLevel = {
  * Overall trading bias summary with a heuristic confluence score
  */
 export interface MarketSummary {
+  /** Legacy raw H1 scan direction; check lean + tradableDirection */
   bias: MarketSummaryBias;
+  /** Current H1 directional lean */
+  lean: MarketSummaryLean;
+  /** Non-NONE only when H1/M15 are confirmed and aligned */
+  tradableDirection: MarketSummaryTradableDirection;
   /** Heuristic confluence score 0-100; not a win probability */
   confidence: number;
   confidenceLevel: MarketSummaryConfidenceLevel;
@@ -270,6 +378,34 @@ export const MarketAnalysisEntryLevel = {
   Low: 'Low',
 } as const;
 
+export type MarketAnalysisEvidence = { [key: string]: unknown };
+
+export type MarketAnalysisScoreType = typeof MarketAnalysisScoreType[keyof typeof MarketAnalysisScoreType];
+
+
+export const MarketAnalysisScoreType = {
+  confluence: 'confluence',
+} as const;
+
+export type MarketAnalysisConfluenceLevel = typeof MarketAnalysisConfluenceLevel[keyof typeof MarketAnalysisConfluenceLevel];
+
+
+export const MarketAnalysisConfluenceLevel = {
+  High: 'High',
+  Medium: 'Medium',
+  Low: 'Low',
+} as const;
+
+export type MarketAnalysisDataQuality = typeof MarketAnalysisDataQuality[keyof typeof MarketAnalysisDataQuality];
+
+
+export const MarketAnalysisDataQuality = {
+  OK: 'OK',
+  INSUFFICIENT_DATA: 'INSUFFICIENT_DATA',
+} as const;
+
+export type MarketAnalysisScoreBreakdown = { [key: string]: unknown };
+
 /**
  * Full market analysis response for a pair
  */
@@ -290,6 +426,19 @@ export interface MarketAnalysis {
   entryScore: number;
   entryLevel: MarketAnalysisEntryLevel;
   checklist: ChecklistItem[];
+  passedChecks: string[];
+  failedChecks: string[];
+  missingChecks: string[];
+  reasons: string[];
+  warnings: string[];
+  evidence: MarketAnalysisEvidence;
+  scoreType: MarketAnalysisScoreType;
+  probabilityCalibrated: boolean;
+  scoreAvailable: boolean;
+  confluenceScore: number;
+  confluenceLevel: MarketAnalysisConfluenceLevel;
+  dataQuality: MarketAnalysisDataQuality;
+  scoreBreakdown: MarketAnalysisScoreBreakdown;
   summary: MarketSummary;
   /** True only when H1 and M15 are both trending in the same direction */
   timeframeAligned: boolean;

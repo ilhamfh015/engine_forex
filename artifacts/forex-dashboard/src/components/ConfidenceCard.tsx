@@ -7,6 +7,7 @@ import { ScoreRing, scoreTone } from '@/components/ScoreRing';
 interface ConfidenceCardProps {
   confidence: number;
   confidenceLevel: MarketAnalysisConfidenceLevel;
+  scoreAvailable?: boolean;
   trendScore: number;
   trendLevel: MarketAnalysisConfidenceLevel;
   entryScore: number;
@@ -20,6 +21,13 @@ const LEVEL_LABEL: Record<MarketAnalysisConfidenceLevel, string> = {
   Medium: 'Cukup',
   Low: 'Lemah',
 };
+
+function contributionPercent(item: ChecklistItem): number {
+  const max = item.maxContribution ?? item.weight * 100;
+  if (max <= 0) return 0;
+  const contribution = item.scoreContribution ?? (item.passed ? max : 0);
+  return Math.min(100, Math.max(0, (contribution / max) * 100));
+}
 
 function scoreInsight(trendScore: number, entryScore: number): string {
   if (trendScore >= 60 && entryScore < 41) {
@@ -43,24 +51,31 @@ interface SplitScoreProps {
   value: number;
   level: MarketAnalysisConfidenceLevel;
   testId: string;
+  available: boolean;
 }
 
-function SplitScore({ label, hint, value, level, testId }: SplitScoreProps) {
+function SplitScore({ label, hint, value, level, testId, available }: SplitScoreProps) {
   const tone = scoreTone(level);
 
   return (
     <div className="flex flex-col items-center text-center" data-testid={testId}>
-      <ScoreRing value={value} level={level} size={108} strokeWidth={8}>
-        <span className={`num text-2xl font-bold leading-none ${tone.text}`}>
-          <AnimatedNumber value={value} />
-        </span>
-        <span className="mt-1 text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
-          / 100
-        </span>
-      </ScoreRing>
+      {available ? (
+        <ScoreRing value={value} level={level} size={108} strokeWidth={8}>
+          <span className={`num text-2xl font-bold leading-none ${tone.text}`}>
+            <AnimatedNumber value={value} />
+          </span>
+          <span className="mt-1 text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+            / 100
+          </span>
+        </ScoreRing>
+      ) : (
+        <div className="flex h-[108px] items-center justify-center text-muted-foreground" aria-label={`${label} tidak tersedia`}>
+          N/A
+        </div>
+      )}
       <p className="mt-2 text-xs font-semibold text-foreground">{label}</p>
       <span className={`mt-1 pill border-border/60 px-1.5 py-0 text-[10px] ${tone.text}`}>
-        {LEVEL_LABEL[level]}
+        {available ? LEVEL_LABEL[level] : 'Data kurang'}
       </span>
       <p className="mt-1.5 text-[10px] leading-relaxed text-muted-foreground">{hint}</p>
     </div>
@@ -70,6 +85,7 @@ function SplitScore({ label, hint, value, level, testId }: SplitScoreProps) {
 export function ConfidenceCard({
   confidence,
   confidenceLevel,
+  scoreAvailable = true,
   trendScore,
   trendLevel,
   entryScore,
@@ -106,6 +122,7 @@ export function ConfidenceCard({
           value={trendScore}
           level={trendLevel}
           testId="score-trend"
+          available={scoreAvailable}
         />
         <SplitScore
           label="Kualitas entry"
@@ -113,17 +130,18 @@ export function ConfidenceCard({
           value={entryScore}
           level={entryLevel}
           testId="score-entry"
+          available={scoreAvailable}
         />
       </div>
 
       <p className="mt-4 rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-center text-[11px] font-medium leading-relaxed text-foreground">
-        {scoreInsight(trendScore, entryScore)}
+        {scoreAvailable ? scoreInsight(trendScore, entryScore) : 'Score tidak tersedia karena data H1/M15 belum cukup.'}
       </p>
 
       <div className="mt-3 flex items-center justify-between rounded-lg border border-border/60 bg-muted/30 px-3 py-2">
         <span className="text-[11px] text-muted-foreground">Skor gabungan</span>
         <span className="num text-sm font-semibold text-foreground" data-testid="text-confidence-percent">
-          <AnimatedNumber value={confidence} />/100
+          {scoreAvailable ? <><AnimatedNumber value={confidence} />/100</> : 'N/A'}
         </span>
       </div>
 
@@ -160,13 +178,17 @@ export function ConfidenceCard({
               </p>
               <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-muted">
                 <div
-                  className={`h-full rounded-full ${item.passed ? 'bg-primary/70' : 'bg-muted-foreground/30'}`}
-                  style={{ width: `${Math.round(item.weight * 100)}%` }}
+                  className="h-full rounded-full bg-primary/70"
+                  style={{ width: `${Math.round(contributionPercent(item))}%` }}
                 />
               </div>
             </div>
 
-            <span className="num shrink-0 text-[11px] text-muted-foreground">{Math.round(item.weight * 100)}%</span>
+            <span className="num shrink-0 text-[11px] text-muted-foreground">
+              {typeof item.scoreContribution === 'number'
+                ? `${item.scoreContribution.toFixed(1)} / ${(item.maxContribution ?? item.weight * 100).toFixed(1)}`
+                : `${Math.round(item.weight * 100)}%`}
+            </span>
           </motion.div>
         ))}
       </div>

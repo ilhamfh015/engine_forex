@@ -7,12 +7,19 @@
  */
 import type { MarketSummaryBias } from './marketSummaryBias';
 import type { MarketSummaryConfidenceLevel } from './marketSummaryConfidenceLevel';
+import type { MarketSummaryLean } from './marketSummaryLean';
+import type { MarketSummaryTradableDirection } from './marketSummaryTradableDirection';
 
 /**
  * Overall trading bias summary with a heuristic confluence score
  */
 export interface MarketSummary {
+  /** Legacy raw H1 scan direction; check lean + tradableDirection */
   bias: MarketSummaryBias;
+  /** Current H1 directional lean */
+  lean: MarketSummaryLean;
+  /** Non-NONE only when H1/M15 are confirmed and aligned */
+  tradableDirection: MarketSummaryTradableDirection;
   /** Heuristic confluence score 0-100; not a win probability */
   confidence: number;
   confidenceLevel: MarketSummaryConfidenceLevel;

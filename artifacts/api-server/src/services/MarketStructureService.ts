@@ -24,11 +24,28 @@ import {
 import type { Candle } from "./TwelveDataService.js";
 
 export type TrendDirection = "BUY" | "SELL";
-export type MarketState = "TRENDING" | "TRANSITION" | "RANGING";
+export type TrendLean = TrendDirection | "NONE";
+export type MarketState = "TRENDING" | "TRANSITION" | "RANGING" | "INSUFFICIENT_DATA";
 export type SignalStrength = "strong" | "moderate" | "swing" | "weak" | "ranging";
 
+export interface TrendEvidence {
+  structureDirection: TrendDirection | null;
+  emaDirection: TrendDirection | null;
+  momentumDirection: TrendDirection | null;
+  dmiDirection: TrendDirection | null;
+  supportingSignals: number;
+  hardConflict: boolean;
+  score: number;
+}
+
 export interface TrendData {
+  /** Legacy scan direction. Read `lean` + `directionValid` before calling it a trend. */
   direction: TrendDirection;
+  /** Honest direction lean; NONE means no directional consensus. */
+  lean?: TrendLean;
+  directionValid?: boolean;
+  directionSource?: "STRUCTURE_EMA_DMI_MOMENTUM" | "NONE" | "INSUFFICIENT_DATA";
+  dataQuality?: "OK" | "INSUFFICIENT_DATA";
   structure: "HH-HL" | "LH-LL" | "RANGE";
   explanation: string;
   strength: SignalStrength;
@@ -42,6 +59,11 @@ export interface TrendData {
   emaSlow: number;
   currentPrice: number;
   candleTime: string;
+  hardConflict?: boolean;
+  supportingSignals?: number;
+  evidence?: TrendEvidence;
+  candleCount?: number;
+  minimumRequiredCandles?: number;
 }
 
 export const SUPPORTED_PAIRS = ["EURUSD", "GBPUSD", "USDJPY", "BTCUSD"] as const;
@@ -55,6 +77,8 @@ const MIN_EMA_SEPARATION_ATR = 0.15;
 const MIN_EMA_SLOPE_ATR = 0.05;
 const MIN_DI_SEPARATION = 3;
 const MIN_TREND_ADX = 20;
+/** Minimum warm-up for EMA50 + DMI + ATR; production requests 100 closed candles. */
+export const MIN_REQUIRED_CANDLES = 50;
 
 /**
  * Analyze only confirmed candles, ordered oldest → newest.
@@ -63,9 +87,55 @@ const MIN_TREND_ADX = 20;
  * lows. A pivot uses two candles on each side, so the newest 2 candles cannot
  * be used as pivots until they are confirmed.
  */
+function isValidOhlc(candle: Candle): boolean {
+  const { open, high, low, close } = candle;
+  return [open, high, low, close].every(Number.isFinite) &&
+    high >= Math.max(open, close) &&
+    low <= Math.min(open, close) &&
+    high >= low;
+}
+
+function insufficientData(candles: Candle[]): TrendData {
+  const last = candles.at(-1);
+  const currentPrice = last && Number.isFinite(last.close) ? last.close : 0;
+  return {
+    direction: "BUY", // legacy compatibility only; `lean=NONE` is authoritative
+    lean: "NONE",
+    directionValid: false,
+    directionSource: "INSUFFICIENT_DATA",
+    dataQuality: "INSUFFICIENT_DATA",
+    structure: "RANGE",
+    explanation: `INSUFFICIENT_DATA: diperlukan minimal ${MIN_REQUIRED_CANDLES} closed candle valid; tersedia ${candles.length}. Arah/scoring tidak dinyatakan tepat.`,
+    strength: "ranging",
+    marketState: "INSUFFICIENT_DATA",
+    rsi: 0,
+    adx: 0,
+    diPlus: 0,
+    diMinus: 0,
+    adxSlope: 0,
+    emaFast: currentPrice,
+    emaSlow: currentPrice,
+    currentPrice: Number(currentPrice.toFixed(5)),
+    candleTime: last?.datetime ?? "",
+    hardConflict: false,
+    supportingSignals: 0,
+    evidence: {
+      structureDirection: null,
+      emaDirection: null,
+      momentumDirection: null,
+      dmiDirection: null,
+      supportingSignals: 0,
+      hardConflict: false,
+      score: 0,
+    },
+    candleCount: candles.length,
+    minimumRequiredCandles: MIN_REQUIRED_CANDLES,
+  };
+}
+
 export function analyzeTrendFromCandles(candles: Candle[]): TrendData {
-  if (candles.length === 0) {
-    throw new Error("Cannot analyze an empty candle series");
+  if (candles.length < MIN_REQUIRED_CANDLES || !candles.every(isValidOhlc)) {
+    return insufficientData(candles);
   }
 
   const usable = candles.length > MAX_ANALYSIS_CANDLES
@@ -145,13 +215,13 @@ export function analyzeTrendFromCandles(candles: Candle[]): TrendData {
   const dmiScore = dmiDirection === "BUY" ? 1 : dmiDirection === "SELL" ? -1 : 0;
   const score = structureScore + emaScore + momentumScore + dmiScore;
 
-  // Direction follows weighted consensus. This prevents a stale pivot from
-  // overriding a current EMA/DMI regime.
-  const direction: TrendDirection = score > 0
-    ? "BUY"
-    : score < 0
-      ? "SELL"
-      : emaFast >= emaSlow ? "BUY" : "SELL";
+  // `lean` never converts indecision into a direction. `direction` remains a
+  // legacy BUY/SELL scan field and is authoritative only when directionValid.
+  const lean: TrendLean = score > 0 ? "BUY" : score < 0 ? "SELL" : "NONE";
+  const directionSource = lean === "NONE" ? "NONE" : "STRUCTURE_EMA_DMI_MOMENTUM";
+  const direction: TrendDirection = lean === "NONE"
+    ? emaFast >= emaSlow ? "BUY" : "SELL"
+    : lean;
 
   const structuralEvidence = [structureDirection, emaDirection, dmiDirection];
   const supportingSignals = [structureDirection, emaDirection, momentumDirection, dmiDirection]
@@ -167,10 +237,13 @@ export function analyzeTrendFromCandles(candles: Candle[]): TrendData {
 
   let marketState: MarketState;
   let strength: SignalStrength;
-  if (adx < MIN_TREND_ADX || Math.abs(score) < 2 || supportingSignals < 2) {
+  if (hardConflict) {
+    marketState = "TRANSITION";
+    strength = "weak";
+  } else if (adx < MIN_TREND_ADX || Math.abs(score) < 2 || supportingSignals < 2) {
     marketState = "RANGING";
     strength = "ranging";
-  } else if (hardConflict || losingStrength) {
+  } else if (losingStrength) {
     marketState = "TRANSITION";
     strength = "weak";
   } else {
@@ -184,6 +257,10 @@ export function analyzeTrendFromCandles(candles: Candle[]): TrendData {
 
   return {
     direction,
+    lean,
+    directionValid: lean !== "NONE",
+    directionSource,
+    dataQuality: "OK",
     structure,
     explanation: buildExplanation({
       direction,
@@ -210,6 +287,19 @@ export function analyzeTrendFromCandles(candles: Candle[]): TrendData {
     emaSlow: Number(emaSlow.toFixed(5)),
     currentPrice: Number(last.close.toFixed(5)),
     candleTime: last.datetime,
+    hardConflict,
+    supportingSignals,
+    evidence: {
+      structureDirection,
+      emaDirection,
+      momentumDirection,
+      dmiDirection,
+      supportingSignals,
+      hardConflict,
+      score,
+    },
+    candleCount: usable.length,
+    minimumRequiredCandles: MIN_REQUIRED_CANDLES,
   };
 }
 
@@ -242,6 +332,9 @@ function buildExplanation(args: {
     dmiDirection,
   } = args;
 
+  if (marketState === "INSUFFICIENT_DATA") {
+    return `INSUFFICIENT_DATA: data closed candle belum cukup/belum valid; arah dan score tidak dinyatakan tepat.`;
+  }
   if (marketState === "RANGING") {
     return `Pasar RANGING, bukan tren bersih. Struktur ${structure}; ADX ${adx.toFixed(0)}, DI+ ${diPlus.toFixed(0)}, DI- ${diMinus.toFixed(0)}, RSI ${rsi.toFixed(0)}. State ini menurunkan skor; konfirmasi breakout dan retest dapat memperkuat sinyal.`;
   }

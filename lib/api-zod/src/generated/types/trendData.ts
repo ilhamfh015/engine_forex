@@ -5,7 +5,11 @@
  * Forex Market Structure Analyzer API
  * OpenAPI spec version: 0.1.0
  */
+import type { TrendDataDataQuality } from './trendDataDataQuality';
 import type { TrendDataDirection } from './trendDataDirection';
+import type { TrendDataDirectionSource } from './trendDataDirectionSource';
+import type { TrendDataEvidence } from './trendDataEvidence';
+import type { TrendDataLean } from './trendDataLean';
 import type { TrendDataMarketState } from './trendDataMarketState';
 import type { TrendDataStrength } from './trendDataStrength';
 
@@ -13,8 +17,14 @@ import type { TrendDataStrength } from './trendDataStrength';
  * Trend direction with market structure explanation
  */
 export interface TrendData {
-  /** Trend direction */
+  /** Legacy scan direction; check lean + directionValid before calling it a trend */
   direction: TrendDataDirection;
+  /** Honest directional lean; NONE means no consensus */
+  lean?: TrendDataLean;
+  /** Whether a directional consensus exists; not by itself confirmed trending */
+  directionValid?: boolean;
+  directionSource?: TrendDataDirectionSource;
+  dataQuality?: TrendDataDataQuality;
   /** Market structure label (e.g. HH-HL or LH-LL) */
   structure: string;
   /** Short description of current market structure */
@@ -37,8 +47,18 @@ export interface TrendData {
   emaSlow: number;
   /** Last close price used for analysis */
   currentPrice: number;
-  /** Whether the timeframe is trending, transitioning, or ranging */
+  /** Whether the timeframe is trending, transitioning, ranging, or lacks valid data */
   marketState: TrendDataMarketState;
   /** Timestamp of the last closed candle used */
   candleTime: string;
+  /** Whether confirmed structural evidence points in contradictory directions */
+  hardConflict?: boolean;
+  /** Number of structure/EMA/momentum/DMI components matching the scan direction */
+  supportingSignals?: number;
+  /** Component directions, conflicts, and score evidence */
+  evidence?: TrendDataEvidence;
+  /** Number of valid closed candles used */
+  candleCount?: number;
+  /** Minimum closed candles required before direction/scoring is marked available */
+  minimumRequiredCandles?: number;
 }

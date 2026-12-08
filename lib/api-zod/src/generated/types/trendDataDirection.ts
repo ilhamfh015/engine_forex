@@ -7,7 +7,7 @@
  */
 
 /**
- * Trend direction
+ * Legacy scan direction; check lean + directionValid before calling it a trend
  */
 export type TrendDataDirection = typeof TrendDataDirection[keyof typeof TrendDataDirection];
 

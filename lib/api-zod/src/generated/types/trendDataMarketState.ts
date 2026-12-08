@@ -7,7 +7,7 @@
  */
 
 /**
- * Whether the timeframe is trending, transitioning, or ranging
+ * Whether the timeframe is trending, transitioning, ranging, or lacks valid data
  */
 export type TrendDataMarketState = typeof TrendDataMarketState[keyof typeof TrendDataMarketState];
 
@@ -16,4 +16,5 @@ export const TrendDataMarketState = {
   TRENDING: 'TRENDING',
   TRANSITION: 'TRANSITION',
   RANGING: 'RANGING',
+  INSUFFICIENT_DATA: 'INSUFFICIENT_DATA',
 } as const;

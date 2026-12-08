@@ -7,7 +7,12 @@
  */
 import type { ChecklistItem } from './checklistItem';
 import type { MarketAnalysisConfidenceLevel } from './marketAnalysisConfidenceLevel';
+import type { MarketAnalysisConfluenceLevel } from './marketAnalysisConfluenceLevel';
+import type { MarketAnalysisDataQuality } from './marketAnalysisDataQuality';
 import type { MarketAnalysisEntryLevel } from './marketAnalysisEntryLevel';
+import type { MarketAnalysisEvidence } from './marketAnalysisEvidence';
+import type { MarketAnalysisScoreBreakdown } from './marketAnalysisScoreBreakdown';
+import type { MarketAnalysisScoreType } from './marketAnalysisScoreType';
 import type { MarketAnalysisTrendLevel } from './marketAnalysisTrendLevel';
 import type { MarketSummary } from './marketSummary';
 import type { NewsRisk } from './newsRisk';
@@ -34,6 +39,19 @@ export interface MarketAnalysis {
   entryScore: number;
   entryLevel: MarketAnalysisEntryLevel;
   checklist: ChecklistItem[];
+  passedChecks: string[];
+  failedChecks: string[];
+  missingChecks: string[];
+  reasons: string[];
+  warnings: string[];
+  evidence: MarketAnalysisEvidence;
+  scoreType: MarketAnalysisScoreType;
+  probabilityCalibrated: boolean;
+  scoreAvailable: boolean;
+  confluenceScore: number;
+  confluenceLevel: MarketAnalysisConfluenceLevel;
+  dataQuality: MarketAnalysisDataQuality;
+  scoreBreakdown: MarketAnalysisScoreBreakdown;
   summary: MarketSummary;
   /** True only when H1 and M15 are both trending in the same direction */
   timeframeAligned: boolean;

@@ -134,4 +134,90 @@ test("calculateConfidence exposes both scores and keeps the overall score", () =
   assert.ok(result.score >= 0 && result.score <= 100);
   assert.match(result.note, /tren \d+\/100, kualitas entry \d+\/100/);
   assert.equal(result.tradeAllowed, true);
+  assert.equal(result.confluenceScore, result.score);
+  assert.equal(result.confluenceLevel, result.level);
+  assert.equal(result.scoreType, "confluence");
+  assert.equal(result.probabilityCalibrated, false);
+  assert.ok(result.checklist.every((c) => typeof c.scoreContribution === "number"));
+  assert.equal(result.checklist.find((c) => c.label === "DMI + ADX Mendukung")?.components?.diDirectionOk, true);
+});
+
+test("DMI + ADX checks ADX strength + DI direction + slope separately", () => {
+  const result = calculateConfidence(
+    "EURUSD",
+    trendData({ lean: "BUY", adx: 30, diPlus: 10, diMinus: 35, adxSlope: 2 }),
+    trendData({ lean: "BUY", adx: 30, diPlus: 12, diMinus: 20, adxSlope: 2 }),
+    candles(),
+    2,
+    news,
+  );
+  const dmi = result.checklist.find((c) => c.label === "DMI + ADX Mendukung")!;
+
+  assert.equal(dmi.passed, false);
+  assert.equal(dmi.components?.adxStrengthOk, true);
+  assert.equal(dmi.components?.diDirectionOk, false);
+  assert.equal(dmi.components?.adxSlopeOk, true);
+  assert.equal(dmi.components?.h1StrengthOk, true);
+  assert.equal(dmi.components?.m15StrengthOk, true);
+  assert.match(dmi.reason ?? "", /DI=false/);
+  assert.ok(result.failedChecks.includes("DMI + ADX Mendukung"));
+});
+
+test("DMI + ADX accepts correct DI direction on either H1 or M15", () => {
+  const result = calculateConfidence(
+    "EURUSD",
+    trendData({ lean: "BUY", diPlus: 10, diMinus: 30 }),
+    trendData({ lean: "BUY", diPlus: 30, diMinus: 10 }),
+    candles(),
+    2,
+    news,
+  );
+  const dmi = result.checklist.find((c) => c.label === "DMI + ADX Mendukung")!;
+  assert.equal(dmi.passed, true);
+  assert.equal(dmi.components?.diDirectionSource, "M15");
+});
+
+test("score can be reconstructed from per-checklist contributions", () => {
+  const result = calculateConfidence("EURUSD", trendData(), trendData(), candles(), 1.8, { ...news, riskScore: 42 });
+  const checklistTotal = result.checklist.reduce((sum, item) => sum + (item.scoreContribution ?? 0), 0);
+  const checklistMax = result.checklist.reduce((sum, item) => sum + (item.maxContribution ?? 0), 0);
+  const checklistScore = Math.max(0, Math.min(100, Math.round(checklistTotal)));
+
+  assert.ok(Math.abs(checklistTotal - result.scoreBreakdown.rawTotal) < 0.1, `${checklistTotal} vs ${result.scoreBreakdown.rawTotal}`);
+  assert.equal(checklistScore, result.score);
+  assert.equal(checklistMax, 100);
+  assert.equal(result.scoreBreakdown.roundedScore, result.score);
+  assert.equal(result.confluenceScore, result.score);
+});
+
+test("checklist exposes score contributions, failed checks and actual values", () => {
+  const result = calculateConfidence("EURUSD", trendData(), trendData(), candles(), 1.2, news);
+  const rr = result.checklist.find((c) => c.label === "Risk Reward Bagus")!;
+  assert.equal(rr.passed, false);
+  assert.equal(rr.actualValue, 1.2);
+  assert.equal(rr.scoreContribution, 0);
+  assert.equal(rr.maxContribution, 5);
+  assert.ok(result.failedChecks.includes("Risk Reward Bagus"));
+  assert.ok(result.passedChecks.includes("DMI + ADX Mendukung"));
+  assert.ok(result.reasons.some((reason) => reason.includes("RR rencana")));
+  assert.equal(result.scoreAvailable, true);
+});
+
+test("INSUFFICIENT_DATA marks score unavailable instead of inventing a market read", () => {
+  const result = calculateConfidence(
+    "EURUSD",
+    trendData({ marketState: "INSUFFICIENT_DATA", lean: "NONE", directionValid: false }),
+    trendData(),
+    candles(),
+    2,
+    news,
+  );
+  assert.equal(result.score, 0);
+  assert.equal(result.confluenceScore, 0);
+  assert.equal(result.scoreAvailable, false);
+  assert.equal(result.dataQuality, "INSUFFICIENT_DATA");
+  assert.equal(result.trendScore, 0);
+  assert.equal(result.entryScore, 0);
+  assert.ok(result.checklist.every((c) => c.scoreContribution === 0));
+  assert.match(result.note, /tidak tersedia/i);
 });

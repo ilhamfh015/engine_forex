@@ -5,6 +5,7 @@
  * Forex Market Structure Analyzer API
  * OpenAPI spec version: 0.1.0
  */
+import type { ChecklistItemComponents } from './checklistItemComponents';
 
 /**
  * Single entry analysis condition
@@ -16,4 +17,18 @@ export interface ChecklistItem {
   passed: boolean;
   /** Weight of this condition in the confidence score (0-1) */
   weight: number;
+  /** Contribution already added to overall score, in score points */
+  scoreContribution?: number;
+  /** Maximum contribution for this condition, in score points */
+  maxContribution?: number;
+  /** Observed value used for this check */
+  actualValue?: string | number | boolean;
+  /** Threshold or condition required to pass */
+  requiredThreshold?: string;
+  /** Human-readable reason this check passed or failed */
+  reason?: string;
+  /** Timeframe(s) evaluated */
+  timeframe?: string;
+  /** Separate internals hidden by a boolean */
+  components?: ChecklistItemComponents;
 }

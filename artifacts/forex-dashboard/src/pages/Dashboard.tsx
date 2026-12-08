@@ -172,9 +172,11 @@ export default function Dashboard() {
             {formatWib(analysis.trendM15.candleTime)} WIB
           </p>
           <p className="mt-1 text-xs text-foreground">
-            Harga {formatPrice(analysis.trendM15.currentPrice, selectedPair)} · Bias {analysis.summary.bias} · Tren{' '}
-            {analysis.trendScore}/100 · Entry {analysis.entryScore}/100 · Gabungan {analysis.confidence}/100 (
-            {analysis.confidenceLevel}) · Status {analysis.tradeSetup.entryZoneLabel}
+            Harga {formatPrice(analysis.trendM15.currentPrice, selectedPair)} · Bias {analysis.summary.lean} · Tren{' '}
+            {analysis.scoreAvailable ? `${analysis.trendScore}/100` : 'tidak tersedia'} · Entry{' '}
+            {analysis.scoreAvailable ? `${analysis.entryScore}/100` : 'tidak tersedia'} · Gabungan{' '}
+            {analysis.scoreAvailable ? `${analysis.confluenceScore}/100 (${analysis.confluenceLevel})` : 'tidak tersedia'} · Status{' '}
+            {analysis.tradeSetup.entryZoneLabel}
           </p>
         </div>
 
@@ -209,8 +211,9 @@ export default function Dashboard() {
 
           <div className="space-y-6">
             <ConfidenceCard
-              confidence={analysis.confidence}
-              confidenceLevel={analysis.confidenceLevel}
+              confidence={analysis.confluenceScore}
+              confidenceLevel={analysis.confluenceLevel}
+              scoreAvailable={analysis.scoreAvailable}
               trendScore={analysis.trendScore}
               trendLevel={analysis.trendLevel}
               entryScore={analysis.entryScore}

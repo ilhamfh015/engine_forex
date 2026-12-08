@@ -30,6 +30,7 @@ const BULLISH_CLOSES = [
   104.5, 104.9, 104.6, 104.4,
   105.1, 105.5, 105.2, 105.0,
   105.7, 106.1, 105.8, 105.6,
+  106.3, 106.7, 106.4, 106.2, 106.9,
 ];
 
 const BEARISH_CLOSES = BULLISH_CLOSES.map((close) => 200 - (close - 100));
@@ -86,7 +87,7 @@ test("bearish LH-LL structure with aligned EMA and DMI is TRENDING SELL", () => 
   assertFiniteNumbers(trend);
 });
 
-test("conflicting structure and current EMA/DMI is never reported as TRENDING", () => {
+test("hard conflicting structure/EMA/DMI is TRANSITION, never TRENDING or RANGING", () => {
   const bearishTail = Array.from({ length: 15 }, (_, index) => 105.6 - (index + 1) * 0.45);
   const candles = makeCandles([...BULLISH_CLOSES, ...bearishTail]);
   const trend = analyzeTrendFromCandles(candles);
@@ -95,9 +96,36 @@ test("conflicting structure and current EMA/DMI is never reported as TRENDING", 
   // the current EMA/DMI regime has turned bearish.
   assert.equal(trend.structure, "HH-HL");
   assert.equal(trend.direction, "SELL");
-  assert.notEqual(trend.marketState, "TRENDING");
-  assert.ok(["TRANSITION", "RANGING"].includes(trend.marketState));
+  assert.equal(trend.hardConflict, true);
+  assert.equal(trend.evidence?.hardConflict, true);
+  assert.equal(trend.marketState, "TRANSITION");
   assertFiniteNumbers(trend);
+});
+
+test("invalid OHLC candles return INSUFFICIENT_DATA without throwing", () => {
+  const invalid = makeCandles(BULLISH_CLOSES);
+  invalid[10] = { ...invalid[10], high: invalid[10].low - 1 };
+  const invalidNumber = makeCandles(BULLISH_CLOSES);
+  invalidNumber[10] = { ...invalidNumber[10], close: Number.NaN };
+
+  for (const candles of [invalid, invalidNumber]) {
+    const trend = analyzeTrendFromCandles(candles);
+    assert.equal(trend.marketState, "INSUFFICIENT_DATA");
+    assert.equal(trend.lean, "NONE");
+    assert.equal(trend.directionValid, false);
+  }
+});
+
+test("empty or too-short series returns INSUFFICIENT_DATA instead of a false direction", () => {
+  for (const candles of [[], makeCandles(BULLISH_CLOSES.slice(0, 49))]) {
+    const trend = analyzeTrendFromCandles(candles);
+    assert.equal(trend.marketState, "INSUFFICIENT_DATA");
+    assert.equal(trend.lean, "NONE");
+    assert.equal(trend.directionValid, false);
+    assert.equal(trend.dataQuality, "INSUFFICIENT_DATA");
+    assert.equal(trend.candleCount, candles.length);
+    assert.ok((trend.minimumRequiredCandles ?? 0) >= 50);
+  }
 });
 
 test("an unclosed last candle cannot change an already confirmed signal", () => {
@@ -145,6 +173,28 @@ test("trade setup levels stay finite and ordered in the trade direction", () => 
       assert.ok(setup.stopLoss > setup.entryPrice);
       assert.ok(setup.entryPrice > setup.tp1);
       assert.ok(setup.tp1 >= setup.tp2 && setup.tp2 >= setup.tp3);
+    }
+  }
+});
+
+test("per-TP reward/risk matches actual TP levels and ordered targets are preserved", () => {
+  for (const [direction, closes] of [
+    ["BUY", BULLISH_CLOSES],
+    ["SELL", BEARISH_CLOSES],
+  ] as const) {
+    const setup = buildTradeSetup("EURUSD", direction, makeCandles([...closes]), "TRENDING", "TRENDING", direction);
+    const rewardRisk = (target: number) => Number(
+      (Math.abs(target - setup.entryPrice) / setup.riskPoints).toFixed(2),
+    );
+
+    assert.equal(setup.riskRewardRatioTp1, rewardRisk(setup.tp1));
+    assert.equal(setup.riskRewardRatioTp2, rewardRisk(setup.tp2));
+    assert.equal(setup.riskRewardRatioTp3, rewardRisk(setup.tp3));
+    assert.equal(setup.riskRewardRatio, setup.riskRewardRatioTp2);
+    if (direction === "BUY") {
+      assert.ok(setup.tp1 < setup.tp2 && setup.tp2 < setup.tp3, `${direction} targets collapsed`);
+    } else {
+      assert.ok(setup.tp1 > setup.tp2 && setup.tp2 > setup.tp3, `${direction} targets collapsed`);
     }
   }
 });

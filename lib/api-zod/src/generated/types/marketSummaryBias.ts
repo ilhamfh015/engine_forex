@@ -6,6 +6,9 @@
  * OpenAPI spec version: 0.1.0
  */
 
+/**
+ * Legacy raw H1 scan direction; check lean + tradableDirection
+ */
 export type MarketSummaryBias = typeof MarketSummaryBias[keyof typeof MarketSummaryBias];
 
 

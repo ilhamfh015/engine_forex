@@ -23,14 +23,19 @@ const FRESHNESS_COPY = {
   closed: { dot: 'bg-muted-foreground', className: 'text-muted-foreground border-border bg-muted/40' },
 } as const;
 
-function BiasChip({ direction }: { direction: 'BUY' | 'SELL' }) {
+function BiasChip({ direction }: { direction: 'BUY' | 'SELL' | 'NONE' }) {
   const isBuy = direction === 'BUY';
-  const Icon = isBuy ? ArrowUpRight : ArrowDownRight;
+  const isSell = direction === 'SELL';
+  const Icon = isBuy ? ArrowUpRight : isSell ? ArrowDownRight : ArrowRight;
 
   return (
     <span
       className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-sm font-bold ${
-        isBuy ? 'border-primary/30 bg-primary/10 text-primary' : 'border-destructive/30 bg-destructive/10 text-destructive'
+        isBuy
+          ? 'border-primary/30 bg-primary/10 text-primary'
+          : isSell
+            ? 'border-destructive/30 bg-destructive/10 text-destructive'
+            : 'border-border bg-muted/40 text-muted-foreground'
       }`}
     >
       <Icon className="h-3.5 w-3.5" />
@@ -43,10 +48,12 @@ function MiniScore({
   label,
   value,
   level,
+  available = true,
 }: {
   label: string;
   value: number;
   level: MarketAnalysis['trendLevel'];
+  available?: boolean;
 }) {
   const tone = scoreTone(level);
 
@@ -54,10 +61,13 @@ function MiniScore({
     <div>
       <div className="flex items-center justify-between text-[10px] text-muted-foreground">
         <span>{label}</span>
-        <span className={`num font-semibold ${tone.text}`}>{value}</span>
+        <span className={`num font-semibold ${tone.text}`}>{available ? value : 'N/A'}</span>
       </div>
       <div className="mt-1 h-1 overflow-hidden rounded-full bg-muted">
-        <div className={`h-full rounded-full ${tone.bar}`} style={{ width: `${Math.min(100, Math.max(0, value))}%` }} />
+        <div
+          className={`h-full rounded-full ${tone.bar}`}
+          style={{ width: `${available ? Math.min(100, Math.max(0, value)) : 0}%` }}
+        />
       </div>
     </div>
   );
@@ -65,7 +75,7 @@ function MiniScore({
 
 export function OverviewBar({ analysis, pair }: OverviewBarProps) {
   const now = useNow();
-  const tone = scoreTone(analysis.confidenceLevel);
+  const tone = scoreTone(analysis.confluenceLevel);
   const news = NEWS_COPY[analysis.newsRisk.status] ?? NEWS_COPY.UNAVAILABLE;
   const price = analysis.trendM15?.currentPrice ?? analysis.tradeSetup.currentPrice;
   const freshness = candleFreshness(analysis.trendM15.candleTime, now, 15, marketKind(pair));
@@ -101,24 +111,31 @@ export function OverviewBar({ analysis, pair }: OverviewBarProps) {
         <div className="bg-card/90 p-4">
           <p className="metric-label">Bias</p>
           <div className="mt-2 flex items-center gap-2">
-            <BiasChip direction={analysis.summary.bias} />
-            <span className={`text-xs font-semibold ${tone.text}`}>Total {analysis.confidenceLevel}</span>
+            <BiasChip direction={analysis.summary.lean} />
+            <span className={`text-xs font-semibold ${tone.text}`}>
+              {analysis.summary.tradableDirection === 'NONE' ? 'Belum konfirmasi' : 'Tren konfirmasi'}
+            </span>
           </div>
           <div className="mt-3 grid grid-cols-2 gap-2.5">
-            <MiniScore label="Tren" value={analysis.trendScore} level={analysis.trendLevel} />
-            <MiniScore label="Entry" value={analysis.entryScore} level={analysis.entryLevel} />
+            <MiniScore label="Tren" value={analysis.trendScore} level={analysis.trendLevel} available={analysis.scoreAvailable} />
+            <MiniScore label="Entry" value={analysis.entryScore} level={analysis.entryLevel} available={analysis.scoreAvailable} />
           </div>
           <p className="mt-2 text-[10px] text-muted-foreground">
-            Gabungan <span className="num font-medium text-foreground"><AnimatedNumber value={analysis.confidence} /></span>/100
+            Gabungan{' '}
+            {analysis.scoreAvailable ? (
+              <><span className="num font-medium text-foreground"><AnimatedNumber value={analysis.confluenceScore} /></span>/100</>
+            ) : (
+              <span className="font-medium text-foreground">tidak tersedia</span>
+            )}
           </p>
         </div>
 
         <div className="bg-card/90 p-4">
           <p className="metric-label">Tren H1 · M15</p>
           <div className="mt-2 flex items-center gap-1.5">
-            <BiasChip direction={analysis.trendH1.direction} />
+            <BiasChip direction={analysis.trendH1.lean ?? 'NONE'} />
             <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
-            <BiasChip direction={analysis.trendM15.direction} />
+            <BiasChip direction={analysis.trendM15.lean ?? 'NONE'} />
           </div>
           <p className={`mt-3 text-[11px] font-medium ${analysis.timeframeAligned ? 'text-primary' : 'text-amber-500'}`}>
             {analysis.timeframeAligned ? 'H1 & M15 tren searah' : 'H1 & M15 belum tren searah'}

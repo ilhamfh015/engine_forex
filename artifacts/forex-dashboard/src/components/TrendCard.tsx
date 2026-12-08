@@ -13,14 +13,23 @@ const STATE_COPY = {
   TRENDING: { label: 'Trending', className: 'text-primary border-primary/25 bg-primary/10' },
   TRANSITION: { label: 'Transisi', className: 'text-amber-500 border-amber-500/25 bg-amber-500/10' },
   RANGING: { label: 'Ranging', className: 'text-muted-foreground border-border bg-muted/40' },
+  INSUFFICIENT_DATA: { label: 'Data kurang', className: 'text-amber-500 border-amber-500/25 bg-amber-500/10' },
 } as const;
 
 export function TrendCard({ timeframe, trend, index }: TrendCardProps) {
-  const isBuy = trend.direction === 'BUY';
-  const tone = isBuy ? 'text-primary' : 'text-destructive';
-  const soft = isBuy ? 'bg-primary/10 border-primary/25' : 'bg-destructive/10 border-destructive/25';
+  const lean = trend.lean ?? 'NONE';
+  const direction = lean === 'NONE' ? 'NONE' : lean;
+  const hasData = trend.marketState !== 'INSUFFICIENT_DATA' && trend.dataQuality !== 'INSUFFICIENT_DATA';
+  const isBuy = lean === 'BUY';
+  const isSell = lean === 'SELL';
+  const tone = isBuy ? 'text-primary' : isSell ? 'text-destructive' : 'text-muted-foreground';
+  const soft = isBuy
+    ? 'bg-primary/10 border-primary/25'
+    : isSell
+      ? 'bg-destructive/10 border-destructive/25'
+      : 'bg-muted/40 border-border';
   const state = STATE_COPY[trend.marketState] ?? STATE_COPY.RANGING;
-  const Icon = isBuy ? ArrowUpRight : ArrowDownRight;
+  const Icon = isBuy ? ArrowUpRight : isSell ? ArrowDownRight : Minus;
 
   return (
     <motion.article
@@ -37,7 +46,7 @@ export function TrendCard({ timeframe, trend, index }: TrendCardProps) {
           <div className="mt-2 flex items-center gap-2">
             <Icon className={`h-5 w-5 ${tone}`} aria-hidden="true" />
             <span className={`text-2xl font-bold leading-none ${tone}`} data-testid={`text-direction-${timeframe}`}>
-              {trend.direction}
+              {direction}
             </span>
             <span className="pill border-border text-muted-foreground" data-testid={`text-structure-${timeframe}`}>
               {trend.structure}
@@ -57,34 +66,34 @@ export function TrendCard({ timeframe, trend, index }: TrendCardProps) {
       <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 border-t border-border/60 pt-4 sm:grid-cols-4">
         <div>
           <dt className="metric-label">RSI 14</dt>
-          <dd className="num mt-0.5 text-sm font-semibold text-foreground">{trend.rsi.toFixed(1)}</dd>
+          <dd className="num mt-0.5 text-sm font-semibold text-foreground">{hasData ? trend.rsi.toFixed(1) : 'N/A'}</dd>
           <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-muted">
             <div
               className={`h-full rounded-full ${trend.rsi >= 50 ? 'bg-primary/70' : 'bg-destructive/70'}`}
-              style={{ width: `${Math.min(100, Math.max(0, trend.rsi))}%` }}
+              style={{ width: `${hasData ? Math.min(100, Math.max(0, trend.rsi)) : 0}%` }}
             />
           </div>
         </div>
 
         <div>
           <dt className="metric-label">ADX 14</dt>
-          <dd className="num mt-0.5 text-sm font-semibold text-foreground">{trend.adx.toFixed(1)}</dd>
+          <dd className="num mt-0.5 text-sm font-semibold text-foreground">{hasData ? trend.adx.toFixed(1) : 'N/A'}</dd>
           <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-muted">
             <div
               className="h-full rounded-full bg-foreground/40"
-              style={{ width: `${Math.min(100, (trend.adx / 50) * 100)}%` }}
+              style={{ width: `${hasData ? Math.min(100, (trend.adx / 50) * 100) : 0}%` }}
             />
           </div>
         </div>
 
         <div>
           <dt className="metric-label">DI+</dt>
-          <dd className="num mt-0.5 text-sm font-semibold text-primary">{trend.diPlus.toFixed(1)}</dd>
+          <dd className="num mt-0.5 text-sm font-semibold text-primary">{hasData ? trend.diPlus.toFixed(1) : 'N/A'}</dd>
         </div>
 
         <div>
           <dt className="metric-label">DI−</dt>
-          <dd className="num mt-0.5 text-sm font-semibold text-destructive">{trend.diMinus.toFixed(1)}</dd>
+          <dd className="num mt-0.5 text-sm font-semibold text-destructive">{hasData ? trend.diMinus.toFixed(1) : 'N/A'}</dd>
         </div>
       </dl>
 
@@ -99,7 +108,7 @@ export function TrendCard({ timeframe, trend, index }: TrendCardProps) {
 
       <p className="mt-3 text-[11px] text-muted-foreground/80">
         Candle terakhir {formatWib(trend.candleTime)} WIB
-        {trend.adxSlope < 0 ? ' · ADX melemah' : ' · ADX menguat'}
+        {!hasData ? ' · data tidak cukup' : trend.adxSlope < 0 ? ' · ADX melemah' : ' · ADX menguat'}
       </p>
     </motion.article>
   );

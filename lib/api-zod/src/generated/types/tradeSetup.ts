@@ -34,7 +34,13 @@ export interface TradeSetup {
   tp2: number;
   /** Take-profit 3 (up to 1:3 RR, capped by nearby opposing structure) */
   tp3: number;
-  /** Planned reward/risk ratio from the entry midpoint to TP2 */
+  /** Planned reward/risk ratio from entry to TP1 */
+  riskRewardRatioTp1: number;
+  /** Planned reward/risk ratio from entry to TP2 */
+  riskRewardRatioTp2: number;
+  /** Planned reward/risk ratio from entry to TP3 */
+  riskRewardRatioTp3: number;
+  /** Backward-compatible alias for riskRewardRatioTp2; planned reward/risk to TP2 */
   riskRewardRatio: number;
   /** Risk in price points (entry zone mid to SL) */
   riskPoints: number;

@@ -107,6 +107,8 @@ router.get("/analysis/:pair", async (req: Request, res: Response) => {
       trendH1.marketState,
       trendM15.marketState,
       newsRisk,
+      trendH1.lean ?? trendH1.direction,
+      trendM15.lean ?? trendM15.direction,
     );
 
     // 6. Persist snapshot to database (fire-and-forget, do not block response)
@@ -143,6 +145,19 @@ router.get("/analysis/:pair", async (req: Request, res: Response) => {
       entryScore,
       entryLevel,
       checklist,
+      scoreBreakdown: confidence.scoreBreakdown,
+      passedChecks: confidence.passedChecks,
+      failedChecks: confidence.failedChecks,
+      missingChecks: confidence.missingChecks,
+      reasons: confidence.reasons,
+      warnings: confidence.warnings,
+      evidence: confidence.evidence,
+      scoreType: confidence.scoreType,
+      probabilityCalibrated: confidence.probabilityCalibrated,
+      scoreAvailable: confidence.scoreAvailable,
+      confluenceScore: confidence.confluenceScore,
+      confluenceLevel: confidence.confluenceLevel,
+      dataQuality: confidence.dataQuality,
       summary,
       timeframeAligned,
       tradeAllowed,
@@ -264,6 +279,8 @@ router.get("/analysis/pairs/summary", async (req: Request, res: Response) => {
         trendH1.marketState,
         trendM15.marketState,
         newsRisk,
+        trendH1.lean ?? trendH1.direction,
+        trendM15.lean ?? trendM15.direction,
       );
 
       summaries.push({

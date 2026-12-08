@@ -14,6 +14,7 @@ export function formatPrice(value: number, pair: string): string {
 }
 
 export function formatWib(isoString: string, withDate = false): string {
+  if (!isoString || !Number.isFinite(Date.parse(isoString))) return '—';
   return new Intl.DateTimeFormat('id-ID', {
     timeZone: 'Asia/Jakarta',
     ...(withDate ? { day: '2-digit' as const, month: 'short' as const, year: 'numeric' as const } : {}),
