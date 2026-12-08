@@ -168,7 +168,10 @@ test("buildReport lists session news once, with impact icons and passed markers"
   assert.match(report.body, /⚠️ 21:00 USD ISM Services PMI/);
   assert.doesNotMatch(report.body, /Minor data/);
   assert.doesNotMatch(report.body, /Next day event/);
-  assert.equal((report.body.match(/CPI m\/m/g) ?? []).length, 1);
+  // CPI m/m appears twice now:
+  // 1) in the explicit upcoming-high summary line
+  // 2) in the per-event icon list
+  assert.equal((report.body.match(/CPI m\/m/g) ?? []).length, 2);
 });
 
 test("buildReport warns on a green pair when impactful news is still upcoming", () => {
@@ -218,7 +221,10 @@ test("buildReport always shows the news block, even when no pair is green", () =
   );
 
   assert.match(report.body, /Ringkas: 0 hijau, 1 belum, 1 berita berdampak\./);
-  assert.match(report.body, /📰 Berita berdampak 17:00–24:00 WIB\n⛔ 19:30 USD CPI m\/m/);
+  assert.match(
+    report.body,
+    /📰 Berita berdampak 17:00–24:00 WIB[\s\S]*⛔ 19:30 USD CPI m\/m/,
+  );
   assert.ok(
     report.body.indexOf("📰 Berita berdampak") < report.body.indexOf("EURUSD"),
     "news must appear before the pair list",

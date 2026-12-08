@@ -161,7 +161,12 @@ function parseNews(xml: string, profile: PairNewsProfile): NewsItem[] {
 }
 
 async function getEconomicCalendar(): Promise<EconomicEvent[]> {
-  if (calendarCache && Date.now() < calendarCache.expiresAt) return calendarCache.value;
+  if (calendarCache) {
+    if (Date.now() < calendarCache.expiresAt) return calendarCache.value;
+    // Lazy eviction: remove expired calendar so Map/blob refs don't grow
+    // across long-lived runtimes.
+    calendarCache = undefined;
+  }
   if (calendarInFlight) return calendarInFlight;
 
   calendarInFlight = fetch("https://nfs.faireconomy.media/ff_calendar_thisweek.json", {
@@ -358,8 +363,14 @@ export async function getNewsRisk(
   options: { bypassCache?: boolean } = {},
 ): Promise<NewsRisk> {
   if (!options.bypassCache) {
+    const now = Date.now();
     const cached = newsCache.get(pair);
-    if (cached && Date.now() < cached.expiresAt) return cached.value;
+    if (cached) {
+      if (now < cached.expiresAt) return cached.value;
+      // Lazy eviction: remove expired entries so the Map can't grow
+      // unbounded.
+      newsCache.delete(pair);
+    }
   }
   const existing = inFlight.get(pair);
   if (existing) return existing;

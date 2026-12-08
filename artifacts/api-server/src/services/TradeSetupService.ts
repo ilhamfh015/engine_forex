@@ -66,9 +66,13 @@ export function applySetupAdvisory(setup: TradeSetup, advisory: SetupAdvisory): 
     rr,
   ];
 
+  // Market/news context is advisory: it should never suppress the directional
+  // plan. We still return WAIT when the user isn't at the planned entry
+  // zone or lacks candle confirmation, but we do NOT downgrade readiness
+  // because of newsStatus/overall advisory.score.
   const status: TradeSetupStatus = !inZone || !confirmation
     ? "WAIT"
-    : coreChecks.some((passed) => !passed) || advisory.newsStatus !== "CLEAR" || advisory.score < 70
+    : coreChecks.some((passed) => !passed)
       ? "CAUTION"
       : "READY";
 
@@ -85,7 +89,10 @@ export function applySetupAdvisory(setup: TradeSetup, advisory: SetupAdvisory): 
   ].filter(Boolean);
 
   const statusReason = status === "READY"
-    ? "Konfluensi dan konfirmasi memadai. Ini tetap rekomendasi, bukan eksekusi otomatis."
+    ? [
+        "Konfluensi dan konfirmasi memadai. Ini tetap rekomendasi, bukan eksekusi otomatis.",
+        warnings.length > 0 ? `Perlu diperhatikan: ${warnings.join("; ")}.` : "",
+      ].filter(Boolean).join(" ")
     : [
         !inZone ? "Harga di luar zona entry ideal" : "",
         warnings.join("; "),

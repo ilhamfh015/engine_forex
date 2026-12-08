@@ -370,12 +370,24 @@ function formatNewsBlock(news: SessionNews, reference: Date): string {
 
   const hasPassed = news.rows.some((event) => Date.parse(event.scheduledAt) < reference.getTime());
   const title = hasPassed ? `${header} (✓ = sudah lewat)` : header;
+
+  // Tambahan: tampilkan ringkasan eksplisit untuk event HIGH yang akan datang,
+  // supaya pengguna tidak hanya melihat daftar yang sudah lewat.
+  const upcomingHigh = news.rows
+    .filter((event) => event.impact === "HIGH")
+    .filter((event) => Date.parse(event.scheduledAt) >= reference.getTime())
+    .slice(0, 3);
+
+  const upcomingHighLine = upcomingHigh.length
+    ? `HIGH mendatang: ${upcomingHigh.map((e) => `${formatEventTime(e.scheduledAt)} ${e.country} ${e.title}`).join(" · ")}`
+    : "HIGH mendatang: tidak ada.";
+
   const body = news.rows.map((event) => {
     const ms = Date.parse(event.scheduledAt);
     const icon = ms < reference.getTime() ? "✓" : IMPACT_ICON[event.impact];
     return `${icon} ${formatEventTime(event.scheduledAt)} ${event.country} ${event.title}`;
   });
-  return [title, ...body].join("\n");
+  return [title, upcomingHighLine, ...body].join("\n");
 }
 
 /** The 17:00–24:00 WIB news block. Always rendered, whether a pair is green or not. */

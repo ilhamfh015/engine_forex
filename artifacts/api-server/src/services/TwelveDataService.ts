@@ -109,8 +109,14 @@ export async function getCandles(
 ): Promise<Candle[]> {
   const key = `${pair}-${timeframe}-${count}`;
   if (!options.bypassCache) {
+    const now = Date.now();
     const cached = cache.get(key);
-    if (cached && Date.now() < cached.expiresAt) return cached.candles;
+    if (cached) {
+      if (now < cached.expiresAt) return cached.candles;
+      // Lazy eviction: expired entries are removed on read so the Map
+      // cannot grow without bound in long-lived runtimes.
+      cache.delete(key);
+    }
   }
   const existing = inFlight.get(key);
   if (existing) return existing;
