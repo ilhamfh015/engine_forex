@@ -13,6 +13,7 @@
 import { timingSafeEqual } from "node:crypto";
 import {
   analyzeTrendFromCandles,
+  MIN_REQUIRED_CANDLES,
   SUPPORTED_PAIRS,
   type SupportedPair,
   type TrendDirection,
@@ -42,9 +43,6 @@ import {
 
 /** A pair is "green" when both timeframes are trending in the same direction and the score clears this bar. */
 export const GREEN_SCORE_THRESHOLD = 60;
-
-/** Minimum history needed before the trend detector can be trusted. */
-const MIN_HISTORY = 60;
 
 /** Same closed-candle window used by GET /analysis/:pair. */
 const CANDLE_HISTORY = 100;
@@ -171,6 +169,7 @@ export interface AlertPairResult {
   error?: string;
   direction: TrendDirection | "NA";
   score: number;
+  scoreAvailable: boolean;
   level: string;
   trendScore: number;
   trendLevel: string;
@@ -225,6 +224,7 @@ export async function analyzePairForAlert(pair: SupportedPair): Promise<AlertPai
       error: error instanceof Error ? error.message : "Gagal mengambil data",
       direction: "NA",
       score: 0,
+      scoreAvailable: false,
       level: "Low",
       trendScore: 0,
       trendLevel: "Low",
@@ -246,7 +246,7 @@ async function analyzePairNow(pair: SupportedPair): Promise<AlertPairResult> {
   const closedH1 = getClosedCandles(candlesH1, "H1");
   const closedM15 = getClosedCandles(candlesM15, "M15");
 
-  if (closedM15.length < MIN_HISTORY || closedH1.length < MIN_HISTORY) {
+  if (closedM15.length < MIN_REQUIRED_CANDLES || closedH1.length < MIN_REQUIRED_CANDLES) {
     throw new Error(`Riwayat candle belum cukup (M15 ${closedM15.length}, H1 ${closedH1.length})`);
   }
 
@@ -274,13 +274,14 @@ async function analyzePairNow(pair: SupportedPair): Promise<AlertPairResult> {
     ok: true,
     direction: setup.direction,
     score: confidence.score,
+    scoreAvailable: confidence.scoreAvailable,
     level: confidence.level,
     trendScore: confidence.trendScore,
     trendLevel: confidence.trendLevel,
     entryScore: confidence.entryScore,
     entryLevel: confidence.entryLevel,
     aligned: confidence.timeframeAligned,
-    green: isGreen(confidence.timeframeAligned, confidence.score),
+    green: confidence.scoreAvailable && isGreen(confidence.timeframeAligned, confidence.score),
     checklist: confidence.checklist,
     entryPrice: setup.entryPrice,
     stopLoss: setup.stopLoss,
@@ -317,6 +318,38 @@ const IMPACT_ICON: Record<NewsImpact, string> = {
 function formatEventTime(scheduledAt: string): string {
   const ms = Date.parse(scheduledAt);
   return Number.isFinite(ms) ? formatWibTime(new Date(ms)) : "--:--";
+}
+
+function formatCandleM15(value: string | undefined): string {
+  if (!value) return "Candle M15: —";
+  const trimmed = value.trim();
+  const hasZone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed);
+  const ms = Date.parse(hasZone ? trimmed : `${trimmed.replace(" ", "T")}Z`);
+  return Number.isFinite(ms) ? `Candle M15: ${formatWibTime(new Date(ms))} WIB` : "Candle M15: —";
+}
+
+const CRYPTO_BASES = ["BTC", "ETH", "SOL", "XRP", "DOGE", "ADA", "BNB", "LTC"];
+
+function isCryptoPair(pair: string): boolean {
+  const symbol = pair.toUpperCase();
+  return CRYPTO_BASES.some((base) => symbol.startsWith(base));
+}
+
+/** Forex closes Friday 22:00 UTC and reopens Sunday 22:00 UTC. */
+function isForexMarketClosed(referenceMs: number): boolean {
+  const at = new Date(referenceMs);
+  const day = at.getUTCDay(); // 0 = Sunday, 6 = Saturday
+  const hour = at.getUTCHours();
+  if (day === 6) return true;
+  if (day === 5 && hour >= 22) return true;
+  if (day === 0 && hour < 22) return true;
+  return false;
+}
+
+/** Whether this pair's market is closed at `referenceMs`; crypto pairs trade 24/7. */
+export function isMarketClosed(pair: string, referenceMs: number): boolean {
+  if (isCryptoPair(pair)) return false;
+  return isForexMarketClosed(referenceMs);
 }
 
 /**
@@ -396,7 +429,7 @@ export function buildNewsSection(events: EconomicEvent[] | null, reference: Date
 }
 
 function summaryLine(pairs: AlertPairResult[], news: SessionNews): string {
-  const green = pairs.filter((row) => row.ok && row.green).length;
+  const green = pairs.filter((row) => row.ok && row.scoreAvailable && row.green).length;
   const other = pairs.length - green;
   const newsLabel = news.unavailable
     ? "berita tidak tersedia"
@@ -405,7 +438,7 @@ function summaryLine(pairs: AlertPairResult[], news: SessionNews): string {
       : `${news.rows.length} berita berdampak`;
   const base = `Ringkas: ${green} hijau, ${other} belum, ${newsLabel}.`;
   const trendStrongEntryWeak = pairs.filter(
-    (row) => row.ok && row.trendScore >= 60 && row.entryScore < 41,
+    (row) => row.ok && row.scoreAvailable && row.trendScore >= 60 && row.entryScore < 41,
   ).length;
   return trendStrongEntryWeak > 0
     ? `${base}\nCatatan: ${trendStrongEntryWeak} tren kuat tapi entry belum pas.`
@@ -416,6 +449,7 @@ export function buildReport(
   pairs: AlertPairResult[],
   closedAt: Date,
   sessionEvents: EconomicEvent[] | null = [],
+  marketClosedAt: Date = closedAt,
 ): AlertReport {
   const news = collectSessionNews(sessionEvents, closedAt);
   const lines: string[] = [
@@ -428,16 +462,25 @@ export function buildReport(
 
   const pairBlocks: string[] = [];
   for (const row of pairs) {
+    const marketTag = isMarketClosed(row.pair, marketClosedAt.getTime()) ? " · TUTUP" : "";
+
     if (!row.ok) {
-      pairBlocks.push(`${row.pair} n/a`);
+      pairBlocks.push(`${row.pair} n/a${marketTag}`);
+      continue;
+    }
+    if (!row.scoreAvailable) {
+      pairBlocks.push([`${row.pair}${marketTag}`, "Data belum tersedia", formatCandleM15(row.candleTime)].join("\n"));
       continue;
     }
 
     const headline = `${row.pair} · ${row.direction}`;
-    const split = `Tren: ${row.trendScore} | Entry: ${row.entryScore} | Total: ${row.score}`;
+    const split =
+      `Tren: ${row.trendScore} | Entry: ${row.entryScore}` +
+      ` | Gabungan: ${row.score} (${row.level})`;
+    const candleLine = formatCandleM15(row.candleTime);
 
     if (!row.green) {
-      pairBlocks.push([headline, split].join("\n"));
+      pairBlocks.push([`${headline}${marketTag}`, split, candleLine].join("\n"));
       continue;
     }
 
@@ -450,11 +493,11 @@ export function buildReport(
       ` · SL ${formatLevel(row.pair, row.stopLoss)}` +
       ` · TP2 ${formatLevel(row.pair, row.tp2)}` +
       ` · RR 1:${row.riskRewardRatio?.toFixed(2) ?? "n/a"}`;
-    pairBlocks.push([`${headline}${warning}`, split, trade].join("\n"));
+    pairBlocks.push([`${headline}${marketTag}${warning}`, split, candleLine, trade].join("\n"));
   }
   lines.push(pairBlocks.join("\n\n"));
 
-  const hasGreen = pairs.some((row) => row.ok && row.green);
+  const hasGreen = pairs.some((row) => row.ok && row.scoreAvailable && row.green);
   return {
     title: "PAIR SIGNAL",
     body: lines.join("\n"),
@@ -543,6 +586,7 @@ function notificationPairs(pairs: AlertPairResult[]): NotificationPairSnapshot[]
     ok: row.ok,
     direction: row.direction,
     score: row.score,
+    scoreAvailable: row.scoreAvailable,
     level: row.level,
     trendScore: row.trendScore,
     trendLevel: row.trendLevel,
@@ -650,7 +694,7 @@ export async function runAlertReport(options: AlertRunOptions = {}): Promise<Ale
     ? new Date(parseUtcCandleTime(newestCandle) + TIMEFRAME_MS.M15)
     : now;
 
-  const report = buildReport(pairs, closedAt, sessionEvents);
+  const report = buildReport(pairs, closedAt, sessionEvents, now);
   const generatedAt = now.toISOString();
 
   if (dryRun) {

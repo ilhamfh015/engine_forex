@@ -586,3 +586,10 @@ export type GetAnalysisParams = {
 refresh?: boolean;
 };
 
+export type GetAllPairsSummaryParams = {
+/**
+ * Bypass the candle and headline caches to force a fresh read
+ */
+refresh?: boolean;
+};
+

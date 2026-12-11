@@ -26,6 +26,7 @@ function input(overrides: Partial<NotificationHistoryInput> = {}): NotificationH
         ok: true,
         direction: "BUY",
         score: 72,
+        scoreAvailable: true,
         level: "Medium",
         trendScore: 80,
         trendLevel: "High",

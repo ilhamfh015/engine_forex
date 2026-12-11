@@ -17,36 +17,48 @@ Catatan: 1 tren kuat tapi entry belum pas.
 ⚠️ 21:00 USD ISM Services PMI
 
 EURUSD · BUY · ⛔ 19:30 USD
-Tren: 80 | Entry: 58 | Total: 72
+Tren: 80 | Entry: 58 | Gabungan: 72 (High)
+Candle M15: 17:00 WIB
 Entry 1.08500 · SL 1.08200 · TP2 1.09100 · RR 1:2.00
 
 GBPUSD · SELL
-Tren: 45 | Entry: 60 | Total: 55
+Tren: 45 | Entry: 60 | Gabungan: 55 (Medium)
+Candle M15: 17:00 WIB
 
 USDJPY · BUY
-Tren: 70 | Entry: 25 | Total: 48
+Tren: 70 | Entry: 25 | Gabungan: 48 (Medium)
+Candle M15: 17:00 WIB
 
 BTCUSD · SELL
-Tren: 60 | Entry: 40 | Total: 41
+Tren: 60 | Entry: 40 | Gabungan: 41 (Medium)
+Candle M15: 17:00 WIB
 ```
 
-- Each pair takes two lines: a headline (`pair · direction`) and
-  `Tren: <n> | Entry: <n> | Total: <n>`; placeholders are shown as `<n>`, actual
-  values are numbers. Blank lines separate pairs. A green pair adds a third
-  line with its entry plan. Failed pairs show `pair n/a`. These scores come
-  directly from the engine; notification rendering never recalculates them.
+- Each pair takes three lines: a headline (`pair · direction`),
+  `Tren: <n> | Entry: <n> | Gabungan: <n> (<level>)`, and
+  `Candle M15: <HH:MM> WIB`. Blank lines separate pairs. A green pair adds a
+  fourth line with its entry plan. Actual values are numbers; `Gabungan` levels
+  are `High`, `Medium`, or `Low`. These scores come directly from the engine;
+  notification rendering never recalculates them.
 - `Ringkas` = one-line count of green pairs, other pairs and impactful news. If a
   pair has a strong trend but a weak entry, a separate line adds
   `Catatan: N tren kuat tapi entry belum pas.`
 - 📰 is **always shown**, above the pair list, whether any pair is green or not.
 - `Tren` = independent strength/alignment score for the H1/M15 trend.
   `Entry` = independent entry-timing score from value zone, confirmation
-  candle, momentum and planned RR. Both are 0–100 and do not change the overall
-  `Total` score.
-- Green means H1 and M15 both `TRENDING` in the same direction **and** the
-  overall score is > 60. A high `Tren` with a low `Entry` means the direction is
-  clear but the price is not in a good entry area yet.
-- `n/a` = that pair failed to load; the rest of the report is still delivered.
+  candle, momentum and planned RR. Both are 0–100. `Gabungan` is the combined
+  score; it uses the same value shown by the dashboard as `Gabungan`.
+- Green means H1/M15 trending alignment is satisfied **and** `Gabungan` > 60.
+  A high `Tren` with a low `Entry` means the direction is clear but the price
+  is not in a good entry area yet.
+- `· TUTUP` marks a pair whose market is closed. Forex pairs are checked against
+  Friday 22:00 UTC–Sunday 22:00 UTC; BTCUSD trades 24/7 and is not marked
+  closed. The marker does not change scores or setup status.
+- `n/a` = that pair failed to load; `Data belum tersedia` = it loaded but the
+  engine has insufficient data for a score. The rest of the report is still
+  delivered, and **BTCUSD is never omitted**.
+- `n/a` inside a green pair's entry plan means that individual level or RR value
+  is unavailable.
 - `⛔` / `⚠️` on a green row = a HIGH / MEDIUM impact event for that pair's
   currencies has not passed yet. The time and currency are shown inline, and the
   full title is in the news block above, so a green signal during news is easy
@@ -72,9 +84,10 @@ GET /api/alerts/report?token=<ALERT_TOKEN>
 | `dryRun=1` | Compute and return the report without sending it to ntfy. |
 | `force=1` | Run outside the 17:00–00:14 WIB window (for testing). |
 
-The endpoint runs 5 M15 fetches (one per pair) and derives H1 locally from M15,
-so it finishes in roughly 5–10 seconds cold and is not affected by the
-Twelve Data 7-requests/minute limit.
+The endpoint requests H1 and M15 candles for each of the four pairs. Eight cold
+candle requests are paced by Twelve Data's 7-requests/minute limiter, so a full
+cold report can take about a minute or longer; cached or shared in-flight reads
+are faster.
 
 ## Environment variables
 
@@ -259,7 +272,8 @@ curl "http://127.0.0.1:3001/api/alerts/report?token=test-token&dryRun=1&force=1"
 ## Notes
 
 - The endpoint is intentionally not part of the public OpenAPI client.
-- Pair failures are isolated: one bad pair shows `n/a` and never blocks the
-  message.
+- Pair failures are isolated: one bad pair shows `n/a` (or `Data belum tersedia`
+  when scores are unavailable) and never blocks the message. **BTCUSD remains
+  visible** in every scheduled notification.
 - `getNewsRisk` is advisory only; an unavailable news provider does not stop
   the report.

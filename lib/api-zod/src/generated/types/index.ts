@@ -16,6 +16,7 @@ export * from './checklistItemComponents';
 export * from './economicEvent';
 export * from './economicEventImpact';
 export * from './errorResponse';
+export * from './getAllPairsSummaryParams';
 export * from './getAnalysisParams';
 export * from './healthStatus';
 export * from './marketAnalysis';

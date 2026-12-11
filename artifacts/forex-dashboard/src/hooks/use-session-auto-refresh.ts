@@ -9,6 +9,8 @@ export interface SessionAutoRefresh {
   cooldownUntil: number;
   /** Starts the manual cooldown. Returns false while still cooling down. */
   beginManualRefresh: () => boolean;
+  /** Restarts the 30-second cooldown after a refresh attempt finishes. */
+  completeManualRefresh: () => void;
 }
 
 /**
@@ -71,5 +73,11 @@ export function useSessionAutoRefresh(onAutoRefresh: () => void): SessionAutoRef
     return true;
   }, []);
 
-  return { cooldownUntil, beginManualRefresh };
+  const completeManualRefresh = useCallback(() => {
+    const until = Date.now() + MANUAL_REFRESH_COOLDOWN_MS;
+    cooldownRef.current = until;
+    setCooldownUntil(until);
+  }, []);
+
+  return { cooldownUntil, beginManualRefresh, completeManualRefresh };
 }

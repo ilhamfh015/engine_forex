@@ -224,6 +224,10 @@ router.get("/analysis/:pair/history", async (req: Request, res: Response) => {
  */
 router.get("/analysis/pairs/summary", async (req: Request, res: Response) => {
   try {
+    // Manual "refresh" can bypass cached candles and headlines. Scheduled
+    // callers keep the candle-boundary cache.
+    const forceRefresh = req.query.refresh === "1" || req.query.refresh === "true";
+
     // Process pairs sequentially so we never burst more than 2 concurrent
     // Twelve Data requests at once (H1 + M15 for one pair in parallel).
     // In-flight deduplication in TwelveDataService means repeated callers
@@ -245,9 +249,9 @@ router.get("/analysis/pairs/summary", async (req: Request, res: Response) => {
 
     for (const pair of SUPPORTED_PAIRS) {
       const [candlesH1, candlesM15, newsRisk] = await Promise.all([
-        getCandles(pair, "H1", 100),
-        getCandles(pair, "M15", 100),
-        getNewsRisk(pair),
+        getCandles(pair, "H1", 100, { bypassCache: forceRefresh }),
+        getCandles(pair, "M15", 100, { bypassCache: forceRefresh }),
+        getNewsRisk(pair, { bypassCache: forceRefresh }),
       ]);
       const closedH1 = getClosedCandles(candlesH1, "H1");
       const closedM15 = getClosedCandles(candlesM15, "M15");

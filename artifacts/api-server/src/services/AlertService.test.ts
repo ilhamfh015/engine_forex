@@ -32,6 +32,7 @@ function pairRow(overrides: Partial<AlertPairResult> = {}): AlertPairResult {
     ok: true,
     direction: "BUY",
     score: 72,
+    scoreAvailable: true,
     level: "High",
     trendScore: 80,
     trendLevel: "High",
@@ -112,12 +113,12 @@ test("isGreen requires alignment and the score threshold", () => {
 });
 
 test("buildReport marks green rows with levels and others with direction + score", () => {
-  const closedAt = new Date("2026-12-05T12:00:00Z"); // 19:00 WIB
+  const closedAt = new Date("2026-12-04T12:00:00Z"); // Friday 19:00 WIB; market open
   const report = buildReport(
     [
       pairRow(),
-      pairRow({ pair: "GBPUSD", direction: "SELL", score: 55, aligned: false, green: false }),
-      pairRow({ pair: "USDJPY", ok: false, direction: "NA", score: 0, green: false, error: "timeout" }),
+      pairRow({ pair: "GBPUSD", direction: "SELL", score: 55, level: "Medium", aligned: false, green: false }),
+      pairRow({ pair: "USDJPY", ok: false, direction: "NA", score: 0, scoreAvailable: false, green: false, error: "timeout" }),
     ],
     closedAt,
   );
@@ -126,10 +127,73 @@ test("buildReport marks green rows with levels and others with direction + score
   assert.equal(report.priority, "high");
   assert.equal(report.hasGreen, true);
   assert.match(report.body, /^PAIR SIGNAL/);
-  assert.match(report.body, /EURUSD · BUY\nTren: 80 \| Entry: 58 \| Total: 72/);
+  assert.match(report.body, /EURUSD · BUY\nTren: 80 \| Entry: 58 \| Gabungan: 72 \(High\)/);
   assert.match(report.body, /Entry 1\.08500 · SL 1\.08200 · TP2 1\.09100 · RR 1:2\.00/);
-  assert.match(report.body, /GBPUSD · SELL\nTren: 80 \| Entry: 58 \| Total: 55/);
+  assert.match(report.body, /Candle M15: 17:00 WIB/);
+  assert.match(report.body, /GBPUSD · SELL\nTren: 80 \| Entry: 58 \| Gabungan: 55 \(Medium\)/);
   assert.match(report.body, /USDJPY n\/a/);
+});
+
+test("market-closed marker applies to Forex pairs, not 24/7 BTCUSD", () => {
+  const marketClosedAt = new Date("2026-12-05T12:00:00Z"); // Saturday
+  const report = buildReport(
+    [
+      pairRow({ pair: "EURUSD" }),
+      pairRow({ pair: "GBPUSD", ok: false, direction: "NA", scoreAvailable: false }),
+      pairRow({ pair: "USDJPY", scoreAvailable: false, green: false }),
+      pairRow({ pair: "BTCUSD" }),
+    ],
+    marketClosedAt,
+    [],
+    marketClosedAt,
+  );
+
+  assert.match(report.body, /EURUSD · BUY · TUTUP/);
+  assert.match(report.body, /GBPUSD n\/a · TUTUP/);
+  assert.match(report.body, /USDJPY · TUTUP\nData belum tersedia/);
+  assert.match(report.body, /BTCUSD · BUY/);
+  assert.doesNotMatch(report.body, /BTCUSD[^\n]*TUTUP/);
+});
+
+test("market-closed marker is omitted while the market is open", () => {
+  const marketOpenAt = new Date("2026-12-04T12:00:00Z"); // Friday 19:00 WIB; market open
+  const report = buildReport([pairRow()], marketOpenAt, [], marketOpenAt);
+  assert.doesNotMatch(report.body, /TUTUP/);
+});
+
+test("BTCUSD remains visible in every pair outcome", () => {
+  const closedAt = new Date("2026-12-05T12:00:00Z");
+  const scenarios: Array<Partial<AlertPairResult>> = [
+    { ok: true, scoreAvailable: true, green: true, score: 63 },
+    { ok: true, scoreAvailable: true, green: false, score: 45 },
+    { ok: true, scoreAvailable: false, green: false, score: 0 },
+    { ok: false, scoreAvailable: false, green: false, score: 0 },
+  ];
+
+  for (const scenario of scenarios) {
+    const report = buildReport([pairRow({ pair: "BTCUSD", ...scenario })], closedAt);
+    assert.match(report.body, /BTCUSD/);
+  }
+});
+
+test("unavailable scores are explicit rather than fake zero scores", () => {
+  const closedAt = new Date("2026-12-05T12:00:00Z");
+  const report = buildReport([
+    pairRow({
+      pair: "BTCUSD",
+      ok: true,
+      scoreAvailable: false,
+      green: false,
+      score: 0,
+      trendScore: 0,
+      entryScore: 0,
+      level: "Low",
+    }),
+  ], closedAt);
+
+  assert.match(report.body, /BTCUSD\nData belum tersedia/);
+  assert.doesNotMatch(report.body, /Gabungan: 0/);
+  assert.doesNotMatch(report.body, /Tren: 0 \| Entry: 0/);
 });
 
 function event(
@@ -175,24 +239,24 @@ test("buildReport lists session news once, with impact icons and passed markers"
 });
 
 test("buildReport warns on a green pair when impactful news is still upcoming", () => {
-  const closedAt = new Date("2026-12-05T12:00:00Z"); // 19:00 WIB
+  const closedAt = new Date("2026-12-04T12:00:00Z"); // Friday 19:00 WIB; market open
   const report = buildReport(
-    [pairRow({ newsEvents: [event("2026-12-05T12:30:00Z", "USD", "CPI m/m", "HIGH")] })],
+    [pairRow({ newsEvents: [event("2026-12-04T12:30:00Z", "USD", "CPI m/m", "HIGH")] })],
     closedAt,
-    [event("2026-12-05T12:30:00Z", "USD", "CPI m/m", "HIGH")],
+    [event("2026-12-04T12:30:00Z", "USD", "CPI m/m", "HIGH")],
   );
 
   assert.match(report.body, /EURUSD · BUY · ⛔ 19:30 USD/);
 });
 
 test("buildReport prefers the next HIGH event over an earlier MEDIUM one", () => {
-  const closedAt = new Date("2026-12-05T12:00:00Z"); // 19:00 WIB
+  const closedAt = new Date("2026-12-04T12:00:00Z"); // Friday 19:00 WIB; market open
   const report = buildReport(
     [
       pairRow({
         newsEvents: [
-          event("2026-12-05T12:15:00Z", "USD", "Fed Speech", "MEDIUM"), // 19:15 WIB
-          event("2026-12-05T13:00:00Z", "USD", "CPI m/m", "HIGH"), // 20:00 WIB
+          event("2026-12-04T12:15:00Z", "USD", "Fed Speech", "MEDIUM"), // 19:15 WIB
+          event("2026-12-04T13:00:00Z", "USD", "CPI m/m", "HIGH"), // 20:00 WIB
         ],
       }),
     ],
@@ -203,9 +267,9 @@ test("buildReport prefers the next HIGH event over an earlier MEDIUM one", () =>
 });
 
 test("buildReport does not warn on a green pair when the news already passed", () => {
-  const closedAt = new Date("2026-12-05T12:00:00Z"); // 19:00 WIB
+  const closedAt = new Date("2026-12-04T12:00:00Z"); // Friday 19:00 WIB; market open
   const report = buildReport(
-    [pairRow({ newsEvents: [event("2026-12-05T10:30:00Z", "USD", "CPI m/m", "HIGH")] })],
+    [pairRow({ newsEvents: [event("2026-12-04T10:30:00Z", "USD", "CPI m/m", "HIGH")] })],
     closedAt,
   );
 
@@ -244,11 +308,11 @@ test("buildReport summary reports green, other and news counts", () => {
 test("buildReport flags a strong trend with a weak entry", () => {
   const report = buildReport(
     [pairRow({ entryScore: 30, entryLevel: "Low" })],
-    new Date("2026-12-05T12:00:00Z"),
+    new Date("2026-12-04T12:00:00Z"),
     [],
   );
 
-  assert.match(report.body, /EURUSD · BUY\nTren: 80 \| Entry: 30 \| Total: 72/);
+  assert.match(report.body, /EURUSD · BUY\nTren: 80 \| Entry: 30 \| Gabungan: 72 \(High\)/);
   assert.match(report.body, /Catatan: 1 tren kuat tapi entry belum pas\./);
 });
 

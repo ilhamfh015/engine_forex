@@ -120,14 +120,16 @@ export function Header({
               className="h-9 gap-2 border-border/80 bg-card/60 print:hidden"
               data-testid="button-refresh"
               title={
-                cooldownLeft > 0
-                  ? `Tunggu ${cooldownLeft}s sebelum refresh lagi`
-                  : 'Minta data terbaru sekarang'
+                isRefreshing
+                  ? 'Sedang memuat data terbaru…'
+                  : cooldownLeft > 0
+                    ? `Tunggu ${cooldownLeft}s sebelum refresh lagi`
+                    : 'Minta data terbaru sekarang'
               }
             >
               <RefreshCw className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} />
               <span className="hidden sm:inline">
-                {cooldownLeft > 0 ? `${cooldownLeft}s` : 'Perbarui'}
+                {isRefreshing ? 'Memuat…' : cooldownLeft > 0 ? `${cooldownLeft}s` : 'Perbarui'}
               </span>
             </Button>
           </div>

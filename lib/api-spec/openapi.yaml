@@ -99,6 +99,13 @@ paths:
       tags: [analysis]
       summary: Get summary for all pairs
       description: Returns bias and confidence for every supported pair in one call
+      parameters:
+        - name: refresh
+          in: query
+          required: false
+          schema:
+            type: boolean
+          description: Bypass the candle and headline caches to force a fresh read
       responses:
         "200":
           description: Summary for all pairs

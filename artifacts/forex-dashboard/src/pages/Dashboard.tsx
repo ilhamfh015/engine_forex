@@ -18,6 +18,7 @@ import { useSessionAutoRefresh } from '@/hooks/use-session-auto-refresh';
 import { candleFreshness, formatDuration, formatPrice, formatWib, marketKind } from '@/lib/format';
 import {
   getAnalysis,
+  getAllPairsSummary,
   useGetAnalysis,
   getGetAnalysisQueryKey,
   useGetAllPairsSummary,
@@ -38,7 +39,7 @@ export default function Dashboard() {
     queryClient.invalidateQueries({ queryKey: getGetAllPairsSummaryQueryKey() });
   }, [queryClient, selectedPair]);
 
-  const { cooldownUntil, beginManualRefresh } = useSessionAutoRefresh(autoRefresh);
+  const { cooldownUntil, beginManualRefresh, completeManualRefresh } = useSessionAutoRefresh(autoRefresh);
 
   const {
     data: analysis,
@@ -56,7 +57,7 @@ export default function Dashboard() {
     },
   });
 
-  const { data: allPairs } = useGetAllPairsSummary({
+  const { data: allPairs } = useGetAllPairsSummary(undefined, {
     query: {
       queryKey: getGetAllPairsSummaryQueryKey(),
       // The overview shares the same candle cache and is refreshed by the
@@ -72,18 +73,28 @@ export default function Dashboard() {
     setManualError(false);
     setIsManualRefreshing(true);
     try {
-      // `refresh: true` bypasses the server-side candle and headline caches.
-      await queryClient.fetchQuery({
-        queryKey: getGetAnalysisQueryKey(selectedPair),
-        queryFn: ({ signal }) => getAnalysis(selectedPair, { refresh: true }, { signal }),
-        staleTime: 0,
-      });
+      // `refresh: true` bypasses server-side caches for the active pair and
+      // every pair in the overview. One pair failing must not block the other.
+      const results = await Promise.allSettled([
+        queryClient.fetchQuery({
+          queryKey: getGetAnalysisQueryKey(selectedPair),
+          queryFn: ({ signal }) => getAnalysis(selectedPair, { refresh: true }, { signal }),
+          staleTime: 0,
+        }),
+        queryClient.fetchQuery({
+          queryKey: getGetAllPairsSummaryQueryKey(),
+          queryFn: ({ signal }) => getAllPairsSummary({ refresh: true }, { signal }),
+          staleTime: 0,
+        }),
+      ]);
+      if (results.some((result) => result.status === 'rejected')) setManualError(true);
     } catch {
       setManualError(true);
     } finally {
       setIsManualRefreshing(false);
+      completeManualRefresh();
     }
-  }, [beginManualRefresh, queryClient, selectedPair]);
+  }, [beginManualRefresh, completeManualRefresh, queryClient, selectedPair]);
 
   const handlePairChange = (pair: string) => {
     setManualError(false);
@@ -154,7 +165,7 @@ export default function Dashboard() {
           >
             <span className="flex items-start gap-2 text-foreground">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" aria-hidden="true" />
-              Refresh gagal. Yang tampil adalah analisa terakhir yang berhasil — periksa kesegaran data sebelum dipakai.
+              Refresh gagal atau hanya sebagian data diperbarui. Yang tampil adalah analisa/data terakhir yang berhasil — periksa kesegaran data sebelum dipakai.
             </span>
             <button
               onClick={handleManualRefresh}

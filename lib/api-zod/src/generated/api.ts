@@ -196,6 +196,10 @@ export const GetAnalysisHistoryResponse = zod.array(GetAnalysisHistoryResponseIt
  * Returns bias and confidence for every supported pair in one call
  * @summary Get summary for all pairs
  */
+export const GetAllPairsSummaryQueryParams = zod.object({
+  "refresh": zod.coerce.boolean().optional().describe('Bypass the candle and headline caches to force a fresh read')
+})
+
 export const GetAllPairsSummaryResponseItem = zod.object({
   "pair": zod.string(),
   "bias": zod.enum(['BUY', 'SELL']),

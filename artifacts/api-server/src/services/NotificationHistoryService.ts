@@ -31,6 +31,7 @@ export interface NotificationPairSnapshot {
   ok: boolean;
   direction: "BUY" | "SELL" | "NA";
   score: number;
+  scoreAvailable: boolean;
   level: string;
   trendScore: number;
   trendLevel: string;

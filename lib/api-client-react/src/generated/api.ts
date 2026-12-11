@@ -18,6 +18,7 @@ import type {
 import type {
   AnalysisSnapshot,
   ErrorResponse,
+  GetAllPairsSummaryParams,
   GetAnalysisParams,
   HealthStatus,
   MarketAnalysis,
@@ -297,21 +298,28 @@ export function useGetAnalysisHistory<TData = Awaited<ReturnType<typeof getAnaly
 
 
 
-export const getGetAllPairsSummaryUrl = () => {
+export const getGetAllPairsSummaryUrl = (params?: GetAllPairsSummaryParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/api/analysis/pairs/summary`
+  return stringifiedParams.length > 0 ? `/api/analysis/pairs/summary?${stringifiedParams}` : `/api/analysis/pairs/summary`
 }
 
 /**
  * Returns bias and confidence for every supported pair in one call
  * @summary Get summary for all pairs
  */
-export const getAllPairsSummary = async ( options?: Parameters<typeof customFetch>[1]): Promise<PairSummary[]> => {
+export const getAllPairsSummary = async (params?: GetAllPairsSummaryParams, options?: Parameters<typeof customFetch>[1]): Promise<PairSummary[]> => {
 
-  return customFetch<PairSummary[]>(getGetAllPairsSummaryUrl(),
+  return customFetch<PairSummary[]>(getGetAllPairsSummaryUrl(params),
   {
     ...options,
     method: 'GET'
@@ -324,23 +332,23 @@ export const getAllPairsSummary = async ( options?: Parameters<typeof customFetc
 
 
 
-export const getGetAllPairsSummaryQueryKey = () => {
+export const getGetAllPairsSummaryQueryKey = (params?: GetAllPairsSummaryParams,) => {
     return [
-    `/api/analysis/pairs/summary`
+    `/api/analysis/pairs/summary`, ...(params ? [params] : [])
     ] as const;
     }
 
 
-export const getGetAllPairsSummaryQueryOptions = <TData = Awaited<ReturnType<typeof getAllPairsSummary>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAllPairsSummary>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetAllPairsSummaryQueryOptions = <TData = Awaited<ReturnType<typeof getAllPairsSummary>>, TError = ErrorType<unknown>>(params?: GetAllPairsSummaryParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAllPairsSummary>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getGetAllPairsSummaryQueryKey();
+  const queryKey =  queryOptions?.queryKey ?? getGetAllPairsSummaryQueryKey(params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAllPairsSummary>>> = ({ signal }) => getAllPairsSummary({ signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAllPairsSummary>>> = ({ signal }) => getAllPairsSummary(params, { signal, ...requestOptions });
 
 
 
@@ -358,11 +366,11 @@ export type GetAllPairsSummaryQueryError = ErrorType<unknown>
  */
 
 export function useGetAllPairsSummary<TData = Awaited<ReturnType<typeof getAllPairsSummary>>, TError = ErrorType<unknown>>(
-  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAllPairsSummary>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+ params?: GetAllPairsSummaryParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAllPairsSummary>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
-  const queryOptions = getGetAllPairsSummaryQueryOptions(options)
+  const queryOptions = getGetAllPairsSummaryQueryOptions(params,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 
