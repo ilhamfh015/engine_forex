@@ -22,6 +22,7 @@ import {
 import { calculateConfidence, type ChecklistItem } from "./EntryConfidenceService.js";
 import { buildTradeSetup } from "./TradeSetupService.js";
 import { recordAnalysisSnapshot } from "./AnalysisLedgerService.js";
+import { appendSignalSnapshot } from "./SignalHistoryService.js";
 import {
   getCandles,
   getClosedCandles,
@@ -291,6 +292,19 @@ async function analyzePairNow(pair: SupportedPair): Promise<AlertPairResult> {
     confidence,
     setup,
     summary: null,
+    newsRisk,
+  });
+
+  // Compact signal log so /analysis/:pair/history works without DATABASE_URL.
+  await appendSignalSnapshot({
+    source: "alert",
+    pair,
+    closedM15,
+    plan,
+    trendH1,
+    trendM15,
+    confidence,
+    setup,
     newsRisk,
   });
 

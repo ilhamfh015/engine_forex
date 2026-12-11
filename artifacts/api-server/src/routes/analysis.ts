@@ -17,6 +17,7 @@ import { applySetupAdvisory, buildTradeSetup } from "../services/TradeSetupServi
 import { getCandles, getClosedCandles } from "../services/TwelveDataService.js";
 import { getNewsRisk } from "../services/NewsService.js";
 import { recordAnalysisSnapshot } from "../services/AnalysisLedgerService.js";
+import { appendSignalSnapshot, readSignalHistory } from "../services/SignalHistoryService.js";
 import { db, marketAnalysisTable } from "@workspace/db";
 import { desc, eq } from "drizzle-orm";
 
@@ -104,6 +105,20 @@ router.get("/analysis/:pair", async (req: Request, res: Response) => {
       checklist,
       newsStatus: newsRisk.status,
       directionValid: plan.valid,
+    });
+
+    // 4b. Best-effort compact signal log (no DATABASE dependency)
+    // so history can be browsed even in local dev.
+    await appendSignalSnapshot({
+      source: "dashboard",
+      pair,
+      closedM15: closedM15,
+      plan,
+      trendH1,
+      trendM15,
+      confidence,
+      setup: tradeSetup,
+      newsRisk,
     });
 
     // 5. Generate market summary
@@ -212,12 +227,25 @@ router.get("/analysis/:pair/history", async (req: Request, res: Response) => {
 
   const { pair } = parsed.data;
 
-  if (!db) {
-    res.status(503).json({ error: "Analysis history is unavailable because DATABASE_URL is not configured." });
-    return;
-  }
-
   try {
+    // Prefer DB when configured, otherwise fallback to JSONL signal history.
+    if (!db) {
+      const recs = await readSignalHistory({ pair, limit: 20 });
+      res.json(
+        recs.map((r, index) => ({
+          id: index + 1,
+          pair: r.pair,
+          timestamp: new Date(r.createdAt),
+          trendH1Direction: r.market.h1.direction,
+          trendM15Direction: r.market.m15.direction,
+          confidence: r.confidence.score,
+          confidenceLevel: r.confidence.level,
+          bias: r.plan.direction,
+        })),
+      );
+      return;
+    }
+
     const rows = await db
       .select({
         id: marketAnalysisTable.id,
