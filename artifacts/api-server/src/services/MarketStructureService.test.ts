@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { applySetupAdvisory, buildTradeSetup } from "./TradeSetupService.js";
 import {
+  calcATR,
   calcDMI,
   calcEMA,
   getClosedCandles,
   type Candle,
 } from "./TwelveDataService.js";
-import { analyzeTrendFromCandles } from "./MarketStructureService.js";
+import { analyzeTrendFromCandles, selectPlanDirection, type TrendData } from "./MarketStructureService.js";
 
 /**
  * Close-only fixtures with deliberate swing points:
@@ -44,6 +45,28 @@ function makeCandles(closes: number[], prefix = "closed"): Candle[] {
     close,
     volume: 1,
   }));
+}
+
+function makeTrend(overrides: Partial<TrendData> = {}): TrendData {
+  return {
+    direction: "BUY",
+    lean: "BUY",
+    directionValid: true,
+    structure: "HH-HL",
+    explanation: "test",
+    strength: "moderate",
+    marketState: "TRENDING",
+    rsi: 60,
+    adx: 26,
+    diPlus: 25,
+    diMinus: 15,
+    adxSlope: 1,
+    emaFast: 1.101,
+    emaSlow: 1.099,
+    currentPrice: 1.1,
+    candleTime: "test",
+    ...overrides,
+  };
 }
 
 function assertFiniteNumbers(value: unknown, path = "result"): void {
@@ -99,7 +122,42 @@ test("hard conflicting structure/EMA/DMI is TRANSITION, never TRENDING or RANGIN
   assert.equal(trend.hardConflict, true);
   assert.equal(trend.evidence?.hardConflict, true);
   assert.equal(trend.marketState, "TRANSITION");
+  assert.equal(trend.directionValid, false);
   assertFiniteNumbers(trend);
+});
+
+test("plan direction prefers H1 lean, falls back to M15, and rejects conflicts", () => {
+  const h1Up = makeTrend({ direction: "BUY", lean: "BUY", directionValid: true });
+  const m15Up = makeTrend({ direction: "BUY", lean: "BUY", directionValid: true });
+
+  const aligned = selectPlanDirection(h1Up, m15Up);
+  assert.equal(aligned.direction, "BUY");
+  assert.equal(aligned.valid, true);
+  assert.equal(aligned.source, "H1_LEAN");
+  assert.equal(aligned.conflict, false);
+
+  const conflict = selectPlanDirection(h1Up, makeTrend({ direction: "SELL", lean: "SELL", directionValid: true }));
+  assert.equal(conflict.direction, "BUY");
+  assert.equal(conflict.conflict, true);
+  assert.equal(conflict.valid, false);
+
+  const h1Ranging = makeTrend({
+    direction: "BUY",
+    lean: "BUY",
+    directionValid: false,
+    marketState: "RANGING",
+  });
+  const fromM15 = selectPlanDirection(h1Ranging, makeTrend({ direction: "BUY", lean: "BUY", directionValid: true }));
+  assert.equal(fromM15.source, "M15_LEAN");
+  assert.equal(fromM15.valid, true);
+
+  const fallback = selectPlanDirection(
+    makeTrend({ direction: "SELL", lean: "NONE", directionValid: false, marketState: "RANGING" }),
+    makeTrend({ direction: "BUY", lean: "NONE", directionValid: false, marketState: "RANGING" }),
+  );
+  assert.equal(fallback.source, "FALLBACK");
+  assert.equal(fallback.direction, "SELL");
+  assert.equal(fallback.valid, false);
 });
 
 test("invalid OHLC candles return INSUFFICIENT_DATA without throwing", () => {
@@ -161,6 +219,15 @@ test("trade setup levels stay finite and ordered in the trade direction", () => 
     );
 
     assertFiniteNumbers(setup);
+    const atr = calcATR(makeCandles(closes), 14);
+    assert.ok(
+      setup.entryZoneMax - setup.entryZoneMin <= 1.35 * atr + 1e-6,
+      `${direction} entry zone wider than 1.35 ATR`,
+    );
+    assert.ok(
+      (setup.riskAtr ?? 0) >= 0.6 - 0.01 && (setup.riskAtr ?? 0) <= 1.8 + 0.01,
+      `${direction} risk ${setup.riskAtr} ATR outside 0.6–1.8 ATR`,
+    );
     assert.equal(
       setup.riskPoints,
       Number(Math.abs(setup.entryPrice - setup.stopLoss).toFixed(5)),
@@ -196,6 +263,16 @@ test("per-TP reward/risk matches actual TP levels and ordered targets are preser
     } else {
       assert.ok(setup.tp1 > setup.tp2 && setup.tp2 > setup.tp3, `${direction} targets collapsed`);
     }
+    // Targets must keep at least 0.35R spacing so minor structure cannot
+    // collapse TP1/TP2/TP3 into the same level.
+    assert.ok(
+      setup.riskRewardRatioTp2 - setup.riskRewardRatioTp1 >= 0.34,
+      `${direction} TP1→TP2 spacing collapsed: ${setup.riskRewardRatioTp1} → ${setup.riskRewardRatioTp2}`,
+    );
+    assert.ok(
+      setup.riskRewardRatioTp3 - setup.riskRewardRatioTp2 >= 0.34,
+      `${direction} TP2→TP3 spacing collapsed: ${setup.riskRewardRatioTp2} → ${setup.riskRewardRatioTp3}`,
+    );
   }
 });
 
@@ -220,6 +297,44 @@ test("nearby opposing structure caps TP2 and changes the planned reward/risk", (
     Number(((setup.tp2 - setup.entryPrice) / setup.riskPoints).toFixed(2)),
   );
   assert.ok(setup.tp1 <= setup.tp2 && setup.tp2 <= setup.tp3);
+});
+
+test("a structural stop wider than the ATR cap is tightened and flagged", () => {
+  const candles = makeCandles([
+    ...BULLISH_CLOSES,
+    104,
+    104.5,
+    105,
+    106,
+    106.8,
+    107.2,
+    106.9,
+    106.5,
+    106.4,
+  ]);
+  const setup = buildTradeSetup("EURUSD", "BUY", candles, "TRENDING", "TRENDING", "BUY");
+
+  assert.equal(setup.riskCapped, true);
+  assert.ok((setup.riskAtr ?? 0) <= 1.8 + 0.01, `riskAtr ${setup.riskAtr} exceeded cap`);
+  assert.ok(setup.stopLoss < setup.entryPrice);
+  assert.match(setup.statusReason, /1\.8 ATR/i);
+});
+
+test("an invalid plan direction keeps the setup in WAIT even when price is in the zone", () => {
+  const candles = makeCandles(BULLISH_CLOSES);
+  const setup = buildTradeSetup(
+    "EURUSD",
+    "BUY",
+    candles,
+    "TRENDING",
+    "TRENDING",
+    "BUY",
+    { directionValid: false },
+  );
+
+  assert.equal(setup.status, "WAIT");
+  assert.match(setup.entryZoneLabel, /ARAH BELUM VALID/);
+  assert.match(setup.statusReason, /konsensus/i);
 });
 
 test("misaligned trends and high news risk produce a caution, not NO_TRADE", () => {

@@ -255,10 +255,19 @@ export function analyzeTrendFromCandles(candles: Candle[]): TrendData {
 
   const structure = hhhl ? "HH-HL" : lhll ? "LH-LL" : "RANGE";
 
+  // A lean is only trustworthy when at least two independent factors agree, no
+  // structural conflict exists, and the market is not ranging. EMA-only moves
+  // stay usable as a legacy scan direction but must not drive an entry plan.
+  const directionValid =
+    lean !== "NONE" &&
+    !hardConflict &&
+    supportingSignals >= 2 &&
+    marketState !== "RANGING";
+
   return {
     direction,
     lean,
-    directionValid: lean !== "NONE",
+    directionValid,
     directionSource,
     dataQuality: "OK",
     structure,
@@ -357,4 +366,74 @@ function buildExplanation(args: {
   return direction === "BUY"
     ? `Struktur ${structure} mulai terlihat, tetapi konfirmasi belum lengkap. EMA: ${emaDirection ?? "netral"}, RSI: ${momentumDirection ?? "netral"}.`
     : `Struktur ${structure} mulai terlihat, tetapi konfirmasi belum lengkap. EMA: ${emaDirection ?? "netral"}, RSI: ${momentumDirection ?? "netral"}.`;
+}
+
+// ─── Plan direction selection ─────────────────────────────────────────────────
+
+export type PlanDirectionSource = "H1_LEAN" | "M15_LEAN" | "FALLBACK";
+
+export interface PlanDirection {
+  /** Direction the trade plan is built around. Always BUY/SELL for the UI. */
+  direction: TrendDirection;
+  /** False when no trustworthy multi-factor lean exists or timeframes conflict. */
+  valid: boolean;
+  source: PlanDirectionSource;
+  /** H1 and M15 both have a lean, but they disagree. */
+  conflict: boolean;
+  h1Lean: TrendLean;
+  m15Lean: TrendLean;
+}
+
+function leanIsUsable(trend: TrendData): boolean {
+  const lean = trend.lean ?? trend.direction;
+  if (lean === "NONE") return false;
+  if (trend.directionValid === false) return false;
+  return trend.marketState === "TRENDING" || trend.marketState === "TRANSITION";
+}
+
+/**
+ * Pick the direction a trade plan should follow.
+ *
+ * Priority: H1 lean → M15 lean → legacy EMA fallback. A fallback direction is
+ * returned so the UI can still show a reference plan, but `valid=false` keeps
+ * the setup in WAIT instead of pretending the trend is confirmed.
+ *
+ * When H1 and M15 lean in opposite directions the plan follows H1 but remains
+ * invalid, because a counter-H1 entry needs a fresh structure first.
+ */
+export function selectPlanDirection(trendH1: TrendData, trendM15: TrendData): PlanDirection {
+  const h1Lean = trendH1.lean ?? trendH1.direction;
+  const m15Lean = trendM15.lean ?? trendM15.direction;
+  const conflict = h1Lean !== "NONE" && m15Lean !== "NONE" && h1Lean !== m15Lean;
+
+  if (leanIsUsable(trendH1)) {
+    return {
+      direction: h1Lean as TrendDirection,
+      valid: !conflict,
+      source: "H1_LEAN",
+      conflict,
+      h1Lean,
+      m15Lean,
+    };
+  }
+
+  if (leanIsUsable(trendM15)) {
+    return {
+      direction: m15Lean as TrendDirection,
+      valid: !conflict,
+      source: "M15_LEAN",
+      conflict,
+      h1Lean,
+      m15Lean,
+    };
+  }
+
+  return {
+    direction: trendH1.direction,
+    valid: false,
+    source: "FALLBACK",
+    conflict,
+    h1Lean,
+    m15Lean,
+  };
 }

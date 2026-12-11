@@ -9,6 +9,10 @@
     "start": "node --enable-source-maps ./dist/local-runner.mjs",
     "test:trend": "node ./run-tests.mjs",
     "test": "tsx --test src/services/*.test.ts",
+    "ledger:label": "tsx src/services/ledger-cli.ts label",
+    "ledger:report": "tsx src/services/ledger-cli.ts report",
+    "ledger:export": "tsx src/services/ledger-cli.ts export",
+    "ledger:prune": "tsx src/services/ledger-cli.ts prune",
     "backtest:confidence": "tsx src/services/backtest-cli.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },

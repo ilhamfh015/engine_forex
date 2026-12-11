@@ -92,3 +92,11 @@ test("applySetupAdvisory still downgrades to CAUTION when core checklist fails",
   assert.equal(result.status, "CAUTION");
 });
 
+test("applySetupAdvisory returns WAIT when the plan direction is not valid", () => {
+  const setup = makeSetup({ currentPrice: 1.1000 });
+  const result = applySetupAdvisory(setup, makeAdvisory({ directionValid: false }));
+
+  assert.equal(result.status, "WAIT");
+  assert.match(result.statusReason, /konsensus/i);
+});
+

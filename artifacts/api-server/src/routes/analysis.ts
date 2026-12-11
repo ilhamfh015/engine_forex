@@ -10,12 +10,13 @@ import {
   GetAnalysisParams,
   GetAnalysisHistoryParams,
 } from "@workspace/api-zod";
-import { analyzeTrendFromCandles, SUPPORTED_PAIRS } from "../services/MarketStructureService.js";
+import { analyzeTrendFromCandles, selectPlanDirection, SUPPORTED_PAIRS } from "../services/MarketStructureService.js";
 import { calculateConfidence } from "../services/EntryConfidenceService.js";
 import { generateSummary } from "../services/SummaryService.js";
 import { applySetupAdvisory, buildTradeSetup } from "../services/TradeSetupService.js";
 import { getCandles, getClosedCandles } from "../services/TwelveDataService.js";
 import { getNewsRisk } from "../services/NewsService.js";
+import { recordAnalysisSnapshot } from "../services/AnalysisLedgerService.js";
 import { db, marketAnalysisTable } from "@workspace/db";
 import { desc, eq } from "drizzle-orm";
 
@@ -55,16 +56,24 @@ router.get("/analysis/:pair", async (req: Request, res: Response) => {
     const closedM15 = getClosedCandles(candlesM15, "M15");
     const trendH1 = analyzeTrendFromCandles(closedH1);
     const trendM15 = analyzeTrendFromCandles(closedM15);
+    const plan = selectPlanDirection(trendH1, trendM15);
 
     // 3. Build trade setup before confidence so the score uses the actual
     // planned entry midpoint → TP2 RR rather than a separate approximation.
     const initialTradeSetup = buildTradeSetup(
       pair,
-      trendH1.direction,
+      plan.direction,
       closedM15,
       trendH1.marketState,
       trendM15.marketState,
-      trendM15.direction,
+      trendM15.lean ?? trendM15.direction,
+      {
+        h1Candles: closedH1,
+        directionValid: plan.valid,
+        h1Lean: trendH1.lean ?? trendH1.direction,
+        m15Lean: trendM15.lean ?? trendM15.direction,
+        h1Structure: trendH1.structure,
+      },
     );
 
     // 4. Calculate entry confidence using the actual setup, both trend objects,
@@ -94,6 +103,7 @@ router.get("/analysis/:pair", async (req: Request, res: Response) => {
       timeframeAligned,
       checklist,
       newsStatus: newsRisk.status,
+      directionValid: plan.valid,
     });
 
     // 5. Generate market summary
@@ -111,7 +121,22 @@ router.get("/analysis/:pair", async (req: Request, res: Response) => {
       trendM15.lean ?? trendM15.direction,
     );
 
-    // 6. Persist snapshot to database (fire-and-forget, do not block response)
+    // 6. Persist the full decision context for future engine comparison.
+    //    Best-effort: the ledger never throws and never changes the response.
+    await recordAnalysisSnapshot({
+      pair,
+      source: "dashboard",
+      closedH1,
+      closedM15,
+      trendH1,
+      trendM15,
+      confidence,
+      setup: tradeSetup,
+      summary,
+      newsRisk,
+    });
+
+    // 7. Persist the compact legacy snapshot (best-effort).
     if (db) {
       db.insert(marketAnalysisTable)
         .values({
@@ -132,7 +157,7 @@ router.get("/analysis/:pair", async (req: Request, res: Response) => {
         });
     }
 
-    // 7. Return full analysis
+    // 8. Return full analysis
     res.json({
       pair,
       timestamp: new Date().toISOString(),
@@ -257,13 +282,21 @@ router.get("/analysis/pairs/summary", async (req: Request, res: Response) => {
       const closedM15 = getClosedCandles(candlesM15, "M15");
       const trendH1 = analyzeTrendFromCandles(closedH1);
       const trendM15 = analyzeTrendFromCandles(closedM15);
+      const plan = selectPlanDirection(trendH1, trendM15);
       const tradeSetup = buildTradeSetup(
         pair,
-        trendH1.direction,
+        plan.direction,
         closedM15,
         trendH1.marketState,
         trendM15.marketState,
-        trendM15.direction,
+        trendM15.lean ?? trendM15.direction,
+        {
+          h1Candles: closedH1,
+          directionValid: plan.valid,
+          h1Lean: trendH1.lean ?? trendH1.direction,
+          m15Lean: trendM15.lean ?? trendM15.direction,
+          h1Structure: trendH1.structure,
+        },
       );
       const { score, level, trendScore, trendLevel, entryScore, entryLevel } = calculateConfidence(
         pair,
@@ -273,23 +306,10 @@ router.get("/analysis/pairs/summary", async (req: Request, res: Response) => {
         tradeSetup.riskRewardRatio,
         newsRisk,
       );
-      const summary = generateSummary(
-        pair,
-        trendH1.direction,
-        trendM15.direction,
-        score,
-        level,
-        [],
-        trendH1.marketState,
-        trendM15.marketState,
-        newsRisk,
-        trendH1.lean ?? trendH1.direction,
-        trendM15.lean ?? trendM15.direction,
-      );
 
       summaries.push({
         pair,
-        bias: summary.bias,
+        bias: plan.direction,
         confidence: score,
         confidenceLevel: level,
         trendScore,

@@ -1,7 +1,7 @@
 import type { Candle } from "./TwelveDataService.js";
 import { getClosedCandles } from "./TwelveDataService.js";
 import { calculateConfidence } from "./EntryConfidenceService.js";
-import { analyzeTrendFromCandles } from "./MarketStructureService.js";
+import { analyzeTrendFromCandles, selectPlanDirection } from "./MarketStructureService.js";
 import { buildTradeSetup } from "./TradeSetupService.js";
 
 const LIVE_WINDOW_CANDLES = 99;
@@ -301,13 +301,21 @@ export function runConfidenceBacktest(
 
       const h1Trend = analyzeTrendFromCandles(h1History);
       const m15Trend = analyzeTrendFromCandles(m15History);
+      const plan = selectPlanDirection(h1Trend, m15Trend);
       const setup = buildTradeSetup(
         pair,
-        h1Trend.direction,
+        plan.direction,
         m15History,
         h1Trend.marketState,
         m15Trend.marketState,
-        m15Trend.direction,
+        m15Trend.lean ?? m15Trend.direction,
+        {
+          h1Candles: h1History,
+          directionValid: plan.valid,
+          h1Lean: h1Trend.lean ?? h1Trend.direction,
+          m15Lean: m15Trend.lean ?? m15Trend.direction,
+          h1Structure: h1Trend.structure,
+        },
       );
       const scores = new Map<ScoreScenario, number>();
       for (const scenario of SCORE_SCENARIOS) {

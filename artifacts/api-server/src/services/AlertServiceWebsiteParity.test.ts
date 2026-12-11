@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+
+// The development ledger is observational; unit tests must not append to the
+// local JSONL sink.
+process.env.ANALYSIS_LEDGER_ENABLED = "false";
+
 import { analyzePairForAlert, isGreen } from "./AlertService.js";
 import { calculateConfidence } from "./EntryConfidenceService.js";
 import { analyzeTrendFromCandles } from "./MarketStructureService.js";

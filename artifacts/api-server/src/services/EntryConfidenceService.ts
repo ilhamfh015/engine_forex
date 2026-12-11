@@ -15,6 +15,7 @@ import {
   findSwingLowPoints,
 } from "./TwelveDataService.js";
 import type { TrendData, TrendDirection } from "./MarketStructureService.js";
+import { selectPlanDirection } from "./MarketStructureService.js";
 import type { NewsRisk } from "./NewsService.js";
 
 export interface ChecklistItem {
@@ -242,7 +243,8 @@ export function calculateConfidence(
 ): ConfidenceResult {
   const h1Lean = h1Trend.lean ?? h1Trend.direction;
   const m15Lean = m15Trend.lean ?? m15Trend.direction;
-  const bias = h1Lean === "NONE" ? h1Trend.direction : h1Lean;
+  const plan = selectPlanDirection(h1Trend, m15Trend);
+  const bias = plan.direction;
   const atr = calcATR(candles, 14);
   const scoreAvailable =
     h1Trend.marketState !== "INSUFFICIENT_DATA" &&
@@ -252,6 +254,7 @@ export function calculateConfidence(
 
   // Strict alignment drives READY/CAUTION gating in TradeSetupService.
   const timeframeAlignedStrict =
+    plan.valid &&
     h1Trend.marketState === "TRENDING" &&
     m15Trend.marketState === "TRENDING" &&
     h1Lean !== "NONE" &&
@@ -261,6 +264,7 @@ export function calculateConfidence(
   // This helps the UI interpret TRANSITION regimes as still meaningful
   // direction context, while keeping entry gating strict.
   const timeframeAlignedForScore =
+    plan.valid &&
     h1Lean !== "NONE" &&
     h1Lean === m15Lean &&
     h1Trend.marketState !== "RANGING" &&
@@ -485,6 +489,10 @@ export function calculateConfidence(
       m15Direction: m15Trend.direction,
       h1Lean,
       m15Lean,
+      planDirection: plan.direction,
+      planDirectionValid: plan.valid,
+      planDirectionSource: plan.source,
+      planDirectionConflict: plan.conflict,
       h1State: h1Trend.marketState,
       m15State: m15Trend.marketState,
       h1Structure: h1Trend.structure,

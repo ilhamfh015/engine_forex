@@ -14,12 +14,14 @@ import type { Candle } from "./TwelveDataService.js";
 import {
   calcATR,
   calcEMA,
+  findSwingHighPoints,
   findSwingHighs,
+  findSwingLowPoints,
   findSwingLows,
   PIP_SIZE,
   PRICE_DECIMALS,
 } from "./TwelveDataService.js";
-import type { MarketState, TrendDirection } from "./MarketStructureService.js";
+import type { MarketState, TrendDirection, TrendLean } from "./MarketStructureService.js";
 import type { ChecklistItem } from "./EntryConfidenceService.js";
 import type { NewsRiskStatus } from "./NewsService.js";
 
@@ -47,6 +49,10 @@ export interface TradeSetup {
   riskRewardRatio: number;
   riskPoints: number;
   pipSize: number;
+  /** Planned risk distance in ATR multiples at plan time. */
+  riskAtr?: number;
+  /** Structural stop was wider than the ATR cap and was tightened. */
+  riskCapped?: boolean;
 }
 
 export interface SetupAdvisory {
@@ -54,6 +60,18 @@ export interface SetupAdvisory {
   timeframeAligned: boolean;
   checklist: ChecklistItem[];
   newsStatus: NewsRiskStatus;
+  /** False when H1/M15 have no trustworthy, non-conflicting lean. Never blocks a plan. */
+  directionValid?: boolean;
+}
+
+export interface BuildTradeSetupOptions {
+  /** Higher-timeframe candles used for realistic TP structure. */
+  h1Candles?: Candle[];
+  /** From selectPlanDirection(); false keeps the plan in WAIT. */
+  directionValid?: boolean;
+  h1Lean?: TrendLean;
+  m15Lean?: TrendLean;
+  h1Structure?: string;
 }
 
 /**
@@ -65,6 +83,7 @@ export function applySetupAdvisory(setup: TradeSetup, advisory: SetupAdvisory): 
   const inZone = setup.currentPrice >= setup.entryZoneMin && setup.currentPrice <= setup.entryZoneMax;
   const confirmation = check("Confirmation Candle");
   const rr = check("Risk Reward Bagus");
+  const directionOk = advisory.directionValid !== false;
   const coreChecks = [
     advisory.timeframeAligned,
     check("Struktur HH-HL/LH-LL"),
@@ -74,15 +93,16 @@ export function applySetupAdvisory(setup: TradeSetup, advisory: SetupAdvisory): 
 
   // Market/news context is advisory: it should never suppress the directional
   // plan. We still return WAIT when the user isn't at the planned entry
-  // zone or lacks candle confirmation, but we do NOT downgrade readiness
-  // because of newsStatus/overall advisory.score.
-  const status: TradeSetupStatus = !inZone || !confirmation
+  // zone, lacks candle confirmation, or has no trustworthy direction, but we
+  // do NOT downgrade readiness because of newsStatus/overall advisory.score.
+  const status: TradeSetupStatus = !directionOk || !inZone || !confirmation
     ? "WAIT"
     : coreChecks.some((passed) => !passed)
       ? "CAUTION"
       : "READY";
 
   const warnings = [
+    !directionOk ? "arah H1/M15 belum punya konsensus multi-faktor" : "",
     !advisory.timeframeAligned ? "H1/M15 belum searah dan sama-sama trending" : "",
     !check("Struktur HH-HL/LH-LL") ? "struktur swing belum mendukung penuh" : "",
     !check("DMI + ADX Mendukung") ? "DMI/ADX belum mendukung penuh" : "",
@@ -109,11 +129,13 @@ export function applySetupAdvisory(setup: TradeSetup, advisory: SetupAdvisory): 
     ...setup,
     status,
     statusReason,
-    entryZoneLabel: status === "READY"
-      ? "READY — RENCANA TERKONFIRMASI"
-      : status === "CAUTION"
-        ? "CAUTION — REVIEW RISIKO"
-        : "WAIT — TUNGGU ZONA/KONFIRMASI",
+    entryZoneLabel: !directionOk
+      ? "WAIT — ARAH BELUM VALID"
+      : status === "READY"
+        ? "READY — RENCANA TERKONFIRMASI"
+        : status === "CAUTION"
+          ? "CAUTION — REVIEW RISIKO"
+          : "WAIT — TUNGGU ZONA/KONFIRMASI",
   };
 }
 
@@ -123,7 +145,8 @@ export function buildTradeSetup(
   candles: Candle[],
   h1State: MarketState,
   m15State: MarketState,
-  m15Direction: TrendDirection,
+  m15Direction: TrendLean,
+  options: BuildTradeSetupOptions = {},
 ): TradeSetup {
   if (candles.length < 10) throw new Error("Not enough candles for a trade setup");
 
@@ -140,64 +163,126 @@ export function buildTradeSetup(
   const lastSwingLow = swingLows.at(-1);
   const lastSwingHigh = swingHighs.at(-1);
 
-  // The zone is deliberately narrow: a pullback around EMA20, not the entire
-  // distance to a swing. This avoids presenting an entry that is already late.
-  const entryZoneMin = direction === "BUY"
-    ? fix(ema20 - 0.35 * atr)
-    : fix(ema20 - 0.15 * atr);
-  const entryZoneMax = direction === "BUY"
-    ? fix(ema20 + 0.15 * atr)
-    : fix(ema20 + 0.35 * atr);
-  const entryPrice = fix((entryZoneMin + entryZoneMax) / 2);
+  // Entry zone = EMA20 value area, extended toward a nearby confirmed
+  // support/resistance so a normal pullback can fill the limit instead of
+  // requiring price to touch the EMA exactly. The zone is capped at 1.2 ATR
+  // from EMA20 so it never turns into "entry anywhere".
+  const MAX_PULLBACK_ATR = 1.2;
+  const buyBaseMin = ema20 - 0.35 * atr;
+  const buyBaseMax = ema20 + 0.15 * atr;
+  const sellBaseMin = ema20 - 0.15 * atr;
+  const sellBaseMax = ema20 + 0.35 * atr;
+  let entryZoneMin: number;
+  let entryZoneMax: number;
+
+  if (direction === "BUY") {
+    const supportFloor = lastSwingLow !== undefined && lastSwingLow > ema20 - MAX_PULLBACK_ATR * atr
+      ? lastSwingLow + 0.1 * atr
+      : undefined;
+    entryZoneMin = fix(Math.max(
+      ema20 - MAX_PULLBACK_ATR * atr,
+      Math.min(buyBaseMin, supportFloor ?? buyBaseMin),
+    ));
+    entryZoneMax = fix(buyBaseMax);
+  } else {
+    const resistanceCap = lastSwingHigh !== undefined && lastSwingHigh < ema20 + MAX_PULLBACK_ATR * atr
+      ? lastSwingHigh - 0.1 * atr
+      : undefined;
+    entryZoneMin = fix(sellBaseMin);
+    entryZoneMax = fix(Math.min(
+      ema20 + MAX_PULLBACK_ATR * atr,
+      Math.max(sellBaseMax, resistanceCap ?? sellBaseMax),
+    ));
+  }
+
+  // Defensive fallback: rounding or degenerate data must not invert the zone.
+  if (!(entryZoneMax > entryZoneMin)) {
+    entryZoneMin = fix(direction === "BUY" ? buyBaseMin : sellBaseMin);
+    entryZoneMax = fix(direction === "BUY" ? buyBaseMax : sellBaseMax);
+  }
+
+  // Favour the better half of the zone slightly: a BUY fills a little lower,
+  // a SELL fills a little higher, improving planned RR without chasing price.
+  const entryPrice = fix(
+    direction === "BUY"
+      ? entryZoneMin + 0.45 * (entryZoneMax - entryZoneMin)
+      : entryZoneMax - 0.45 * (entryZoneMax - entryZoneMin),
+  );
 
   // Structural invalidation. If no confirmed swing exists, use a conservative
   // ATR fallback rather than inventing a precise support/resistance level.
   const structuralStop = direction === "BUY"
-    ? fix(Math.min(entryZoneMin - 0.2 * atr, (lastSwingLow ?? entryZoneMin - atr) - 0.2 * atr))
-    : fix(Math.max(entryZoneMax + 0.2 * atr, (lastSwingHigh ?? entryZoneMax + atr) + 0.2 * atr));
+    ? Math.min(entryZoneMin - 0.2 * atr, (lastSwingLow ?? entryZoneMin - 0.6 * atr) - 0.2 * atr)
+    : Math.max(entryZoneMax + 0.2 * atr, (lastSwingHigh ?? entryZoneMax + 0.6 * atr) + 0.2 * atr);
 
-  const minimumRiskDistance = 0.6 * atr;
-  const stopLoss = direction === "BUY"
-    ? fix(Math.min(structuralStop, entryPrice - minimumRiskDistance))
-    : fix(Math.max(structuralStop, entryPrice + minimumRiskDistance));
+  // Stop distance is clamped so every plan has a meaningful but bounded risk.
+  // A structure stop wider than 1.8 ATR is tightened and flagged, because an
+  // oversized stop silently destroys the planned reward/risk.
+  const MIN_RISK_ATR = 0.6;
+  const MAX_RISK_ATR = 1.8;
+  const stopDistance = direction === "BUY" ? entryPrice - structuralStop : structuralStop - entryPrice;
+  let stopLoss: number;
+  let riskCapped = false;
+  if (!(stopDistance > 0) || stopDistance < MIN_RISK_ATR * atr) {
+    stopLoss = direction === "BUY" ? entryPrice - MIN_RISK_ATR * atr : entryPrice + MIN_RISK_ATR * atr;
+  } else if (stopDistance > MAX_RISK_ATR * atr) {
+    stopLoss = direction === "BUY" ? entryPrice - MAX_RISK_ATR * atr : entryPrice + MAX_RISK_ATR * atr;
+    riskCapped = true;
+  } else {
+    stopLoss = structuralStop;
+  }
+  stopLoss = fix(stopLoss);
   const risk = Math.abs(entryPrice - stopLoss);
 
   const scanReference = direction === "BUY"
     ? Math.max(entryPrice, currentPrice)
     : Math.min(entryPrice, currentPrice);
   const epsilon = 1e-12;
-  const opposingHighs = direction === "BUY"
-    ? swingHighs.filter((high) => high > scanReference + epsilon).sort((a, b) => a - b)
-    : [];
-  const opposingLows = direction === "SELL"
-    ? swingLows.filter((low) => low < scanReference - epsilon).sort((a, b) => b - a)
-    : [];
 
-  // Cap EACH target by blocking structure encountered before that target.
-  // Reusing one nearest swing for TP1+TP2+TP3 collapses all targets together.
-  // Levels between previous targets are scanned separately for every leg;
-  // ordered output is preserved without inventing targets beyond structure.
+  // TP structure uses confirmed major M15 pivots plus H1 pivots when supplied.
+  // Minor M15 noise is ignored so a single small swing cannot collapse TP2/TP3.
+  const majorHighs = findSwingHighs(candles, 3, atr, 0.45);
+  const majorLows = findSwingLows(candles, 3, atr, 0.45);
+  const h1Levels: number[] = [];
+  if (options.h1Candles && options.h1Candles.length >= 20) {
+    const h1Atr = Math.max(calcATR(options.h1Candles, 14), Number.EPSILON);
+    if (direction === "BUY") {
+      h1Levels.push(...findSwingHighPoints(options.h1Candles, 2, h1Atr, 0.4).map((point) => point.price));
+    } else {
+      h1Levels.push(...findSwingLowPoints(options.h1Candles, 2, h1Atr, 0.4).map((point) => point.price));
+    }
+  }
+
+  const opposingLevels = direction === "BUY"
+    ? [...majorHighs, ...h1Levels]
+      .filter((level) => level > scanReference + epsilon)
+      .sort((a, b) => a - b)
+    : [...majorLows, ...h1Levels]
+      .filter((level) => level < scanReference - epsilon)
+      .sort((a, b) => b - a);
+
+  // TP1 is always the planned 1R so a first target exists even in noisy
+  // structure. TP2/TP3 may be capped by structure, but only when the level is
+  // at least 0.35R beyond the previous target. Otherwise the raw target wins.
+  const minimumTargetSpacing = 0.35 * risk;
   const targets: number[] = [];
   let previousTarget = entryPrice;
   for (let multiple = 1; multiple <= 3; multiple += 1) {
     const rawTarget = direction === "BUY"
       ? entryPrice + multiple * risk
       : entryPrice - multiple * risk;
-    let blockingLevel: number | undefined;
+    let target = rawTarget;
 
-    if (direction === "BUY") {
-      blockingLevel = opposingHighs.find((level) =>
-        level > previousTarget + epsilon &&
-        level < rawTarget - epsilon
-      );
-    } else {
-      blockingLevel = opposingLows.find((level) =>
-        level < previousTarget - epsilon &&
-        level > rawTarget + epsilon
-      );
+    if (multiple > 1) {
+      const blockingLevel = opposingLevels.find((level) => direction === "BUY"
+        ? level >= previousTarget + minimumTargetSpacing && level < rawTarget - epsilon
+        : level <= previousTarget - minimumTargetSpacing && level > rawTarget + epsilon);
+      if (blockingLevel !== undefined) target = blockingLevel;
+
+      const spacing = direction === "BUY" ? target - previousTarget : previousTarget - target;
+      if (spacing < minimumTargetSpacing) target = rawTarget;
     }
 
-    const target = blockingLevel ?? rawTarget;
     targets.push(fix(target));
     previousTarget = target;
   }
@@ -213,14 +298,30 @@ export function buildTradeSetup(
   // Backward-compatible name: RR describes entry midpoint to TP2.
   const riskRewardRatio = riskRewardRatioTp2;
 
-  const aligned = h1State === "TRENDING" && m15State === "TRENDING" && direction === m15Direction;
+  const m15Lean: TrendLean = options.m15Lean ?? m15Direction;
+  const h1Lean: TrendLean = options.h1Lean ?? direction;
+  const directionValid = options.directionValid ?? true;
+  const htfStructureOpposes =
+    options.h1Structure === (direction === "BUY" ? "LH-LL" : "HH-HL");
+  const aligned =
+    directionValid &&
+    h1State === "TRENDING" &&
+    m15State === "TRENDING" &&
+    h1Lean === direction &&
+    m15Lean === direction;
   const inZone = currentPrice >= entryZoneMin && currentPrice <= entryZoneMax;
   let status: TradeSetupStatus;
   let statusReason: string;
 
-  if (!aligned) {
+  if (!directionValid) {
+    status = "WAIT";
+    statusReason = "Arah H1/M15 belum punya konsensus multi-faktor. Rencana ini referensi saja; tunggu struktur, EMA, dan DMI kembali searah.";
+  } else if (!aligned) {
     status = "CAUTION";
     statusReason = "H1 dan M15 belum sama-sama trending dan searah. Rencana tetap ditampilkan dengan skor/peringatan.";
+  } else if (htfStructureOpposes) {
+    status = "CAUTION";
+    statusReason = "Struktur H1 masih berlawanan dengan arah rencana. Tunggu perbaikan struktur atau kurangi ukuran posisi.";
   } else if (inZone) {
     status = "READY";
     statusReason = "Harga berada di zona value. Periksa konfirmasi candle serta semua peringatan.";
@@ -229,6 +330,9 @@ export function buildTradeSetup(
     statusReason = direction === "BUY"
       ? "Harga terlalu jauh di atas zona value. Tunggu pullback ke area entry."
       : "Harga terlalu jauh di bawah zona value. Tunggu rally ke area entry.";
+  }
+  if (riskCapped) {
+    statusReason += " Stop struktural lebih lebar dari 1.8 ATR sehingga dipangkas; periksa apakah level stop masih masuk akal.";
   }
 
   return {
@@ -243,9 +347,11 @@ export function buildTradeSetup(
       ? "CAUTION — REVIEW KONFLUENSI"
       : status === "READY"
         ? "READY — REVIEW KONFIRMASI"
-        : direction === "BUY"
-          ? "WAIT — TUNGGU PULLBACK"
-          : "WAIT — TUNGGU RALLY",
+        : !directionValid
+          ? "WAIT — ARAH BELUM VALID"
+          : direction === "BUY"
+            ? "WAIT — TUNGGU PULLBACK"
+            : "WAIT — TUNGGU RALLY",
     stopLoss,
     tp1,
     tp2,
@@ -256,5 +362,7 @@ export function buildTradeSetup(
     riskRewardRatio,
     riskPoints: fix(risk),
     pipSize,
+    riskAtr: Number((risk / atr).toFixed(2)),
+    riskCapped,
   };
 }

@@ -1,5 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+
+// The development ledger is observational; unit tests must not append to the
+// local JSONL sink.
+process.env.ANALYSIS_LEDGER_ENABLED = "false";
+
 import {
   GREEN_SCORE_THRESHOLD,
   aggregateH1FromM15,

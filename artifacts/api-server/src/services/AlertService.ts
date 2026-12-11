@@ -14,12 +14,14 @@ import { timingSafeEqual } from "node:crypto";
 import {
   analyzeTrendFromCandles,
   MIN_REQUIRED_CANDLES,
+  selectPlanDirection,
   SUPPORTED_PAIRS,
   type SupportedPair,
   type TrendDirection,
 } from "./MarketStructureService.js";
 import { calculateConfidence, type ChecklistItem } from "./EntryConfidenceService.js";
 import { buildTradeSetup } from "./TradeSetupService.js";
+import { recordAnalysisSnapshot } from "./AnalysisLedgerService.js";
 import {
   getCandles,
   getClosedCandles,
@@ -252,13 +254,21 @@ async function analyzePairNow(pair: SupportedPair): Promise<AlertPairResult> {
 
   const trendH1 = analyzeTrendFromCandles(closedH1);
   const trendM15 = analyzeTrendFromCandles(closedM15);
+  const plan = selectPlanDirection(trendH1, trendM15);
   const setup = buildTradeSetup(
     pair,
-    trendH1.direction,
+    plan.direction,
     closedM15,
     trendH1.marketState,
     trendM15.marketState,
-    trendM15.direction,
+    trendM15.lean ?? trendM15.direction,
+    {
+      h1Candles: closedH1,
+      directionValid: plan.valid,
+      h1Lean: trendH1.lean ?? trendH1.direction,
+      m15Lean: trendM15.lean ?? trendM15.direction,
+      h1Structure: trendH1.structure,
+    },
   );
   const confidence = calculateConfidence(
     pair,
@@ -268,6 +278,21 @@ async function analyzePairNow(pair: SupportedPair): Promise<AlertPairResult> {
     setup.riskRewardRatio,
     newsRisk,
   );
+
+  // Record the same decision context the dashboard logs so the development
+  // ledger covers cron runs as well as manual analysis. Best-effort only.
+  await recordAnalysisSnapshot({
+    pair,
+    source: "alert",
+    closedH1,
+    closedM15,
+    trendH1,
+    trendM15,
+    confidence,
+    setup,
+    summary: null,
+    newsRisk,
+  });
 
   return {
     pair,
