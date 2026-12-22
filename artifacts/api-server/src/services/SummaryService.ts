@@ -63,7 +63,7 @@ function buildReason(
   // Sentence 2: price position context
   const inValueZone = checklist.find((c) => c.label === "Harga di Value Zone");
   if (inValueZone?.passed) {
-    lines.push(`Harga mendekati value zone (EMA21 atau swing relevan); arah utama ${h1Lean === "NONE" ? h1Direction : h1Lean}.`);
+    lines.push(`Harga mendekati value zone (EMA20 atau swing relevan); arah utama ${h1Lean === "NONE" ? h1Direction : h1Lean}.`);
   } else {
     lines.push(`Harga belum mencapai zona entry ideal. Tunggu retracement lebih dalam.`);
   }

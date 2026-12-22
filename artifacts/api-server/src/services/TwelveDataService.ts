@@ -12,6 +12,8 @@
  * In-flight deduplication: concurrent callers for same key share one fetch.
  */
 
+import { logger } from "../lib/logger.js";
+
 export interface Candle {
   datetime: string;
   open: number;
@@ -81,10 +83,13 @@ interface CacheEntry { candles: Candle[]; expiresAt: number }
 const cache = new Map<string, CacheEntry>();
 const inFlight = new Map<string, Promise<Candle[]>>();
 
-// ─── Rate limiter: sliding-window 7 req/min ───────────────────────────────────
+// ─── Rate limiter: sliding-window 8 req/min ───────────────────────────────────
+// 8 is the exact Twelve Data free-tier per-minute limit; the 8th slot is needed
+// for a cold dashboard load (selected pair H1+M15 + three other pairs H1+M15).
 const REQUEST_TIMESTAMPS: number[] = [];
-const MAX_REQUESTS_PER_MINUTE = 7;
+const MAX_REQUESTS_PER_MINUTE = 8;
 const REQUEST_TIMEOUT_MS = 10_000;
+const STALE_RETRY_MS = 30_000;
 
 async function waitForRateLimit(): Promise<void> {
   const windowStart = Date.now() - 60_000;
@@ -108,21 +113,32 @@ export async function getCandles(
   options: { bypassCache?: boolean } = {},
 ): Promise<Candle[]> {
   const key = `${pair}-${timeframe}-${count}`;
-  if (!options.bypassCache) {
-    const now = Date.now();
-    const cached = cache.get(key);
-    if (cached) {
-      if (now < cached.expiresAt) return cached.candles;
-      // Lazy eviction: expired entries are removed on read so the Map
-      // cannot grow without bound in long-lived runtimes.
-      cache.delete(key);
-    }
-  }
+  const cached = cache.get(key);
+  const staleCandles = cached?.candles;
+  if (!options.bypassCache && cached && Date.now() < cached.expiresAt) return cached.candles;
+
   const existing = inFlight.get(key);
-  if (existing) return existing;
-  const p = fetchFromApi(pair, timeframe, count, key);
-  inFlight.set(key, p);
-  try { return await p; } finally { inFlight.delete(key); }
+  let p: Promise<Candle[]>;
+  if (existing) {
+    p = existing;
+  } else {
+    p = fetchFromApi(pair, timeframe, count, key);
+    inFlight.set(key, p);
+  }
+  try {
+    return await p;
+  } catch (err) {
+    // Provider outage/rate limit must not blank the dashboard while a valid
+    // previous snapshot exists. Serve it and retry the provider after a pause.
+    if (staleCandles) {
+      logger.warn({ err, key }, "Twelve Data fetch failed; serving stale cached candles");
+      if (cached) cached.expiresAt = Date.now() + STALE_RETRY_MS;
+      return staleCandles;
+    }
+    throw err;
+  } finally {
+    if (!existing) inFlight.delete(key);
+  }
 }
 
 async function fetchFromApi(

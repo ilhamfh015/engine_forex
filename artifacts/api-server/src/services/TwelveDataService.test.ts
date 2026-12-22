@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  getCandles,
   getClosedCandles,
   nextCandleBoundary,
   parseTwelveDataCandles,
@@ -105,4 +106,32 @@ test("cache expiry lands on the next candle close plus publish buffer", () => {
     nextCandleBoundary("H1", at("2026-11-09T10:07:00.000Z")),
     at("2026-11-09T11:00:05.000Z"),
   );
+});
+
+test("serves the last cached candles when the provider fetch fails", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalApiKey = process.env.TWELVE_DATA_API_KEY;
+  process.env.TWELVE_DATA_API_KEY = "test-key";
+  let calls = 0;
+  globalThis.fetch = async (): Promise<Response> => {
+    calls += 1;
+    if (calls === 1) {
+      return new Response(JSON.stringify({ status: "ok", values: validValues }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    return new Response("provider down", { status: 500 });
+  };
+
+  try {
+    const first = await getCandles("GBPUSD", "M15", 88);
+    const fallback = await getCandles("GBPUSD", "M15", 88, { bypassCache: true });
+    assert.equal(calls, 2);
+    assert.deepEqual(fallback, first);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalApiKey === undefined) delete process.env.TWELVE_DATA_API_KEY;
+    else process.env.TWELVE_DATA_API_KEY = originalApiKey;
+  }
 });

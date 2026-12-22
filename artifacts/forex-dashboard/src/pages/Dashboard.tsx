@@ -75,6 +75,8 @@ export default function Dashboard() {
     try {
       // `refresh: true` bypasses server-side caches for the active pair and
       // every pair in the overview. One pair failing must not block the other.
+      // Manual refresh forces the selected pair only. The overview reuses the
+      // candle-boundary cache so it does not spend 8 provider credits at once.
       const results = await Promise.allSettled([
         queryClient.fetchQuery({
           queryKey: getGetAnalysisQueryKey(selectedPair),
@@ -83,7 +85,7 @@ export default function Dashboard() {
         }),
         queryClient.fetchQuery({
           queryKey: getGetAllPairsSummaryQueryKey(),
-          queryFn: ({ signal }) => getAllPairsSummary({ refresh: true }, { signal }),
+          queryFn: ({ signal }) => getAllPairsSummary(undefined, { signal }),
           staleTime: 0,
         }),
       ]);
@@ -250,7 +252,8 @@ export default function Dashboard() {
 
         <footer className="border-t border-border/60 pt-4 pb-2 text-center text-[11px] leading-relaxed text-muted-foreground">
           Analisa ini bersifat edukasi dan konteks, bukan rekomendasi investasi. Selalu verifikasi level dan risiko
-          sebelum eksekusi.
+          sebelum eksekusi. Chart memakai feed TradingView; engine memakai Twelve Data, sehingga harga bisa berbeda
+          tipis.
         </footer>
       </main>
     </div>

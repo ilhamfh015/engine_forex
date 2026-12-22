@@ -89,7 +89,7 @@ export interface ScoreBreakdown {
 // ─── Individual condition checks ──────────────────────────────────────────────
 
 /**
- * Condition 1 — Price in value zone (near EMA21 or recent swing bounce).
+ * Condition 1 — Price in value zone (near EMA20 or recent swing bounce).
  *
  * Swing proximity only counts for a recently confirmed pivot; stale swings
  * must not keep a value-zone condition passing indefinitely.
@@ -102,8 +102,8 @@ function checkNearValueZone(
   const n = candles.length;
   if (n === 0) return false;
   const current = candles[n - 1].close;
-  const ema21arr = calcEMA(candles, 21);
-  const ema21 = ema21arr[n - 1];
+  const ema20arr = calcEMA(candles, 20);
+  const ema20 = ema20arr[n - 1];
 
   const maxSwingAge = 24;
   const swingHighs = findSwingHighPoints(candles, 2, atr, 0.3)
@@ -112,16 +112,16 @@ function checkNearValueZone(
     .filter((point) => n - 1 - point.index <= maxSwingAge);
 
   if (direction === "BUY") {
-    // EMA21 proximity
-    if (current >= ema21 && current - ema21 <= 1.0 * atr) return true;
+    // EMA20 proximity
+    if (current >= ema20 && current - ema20 <= 1.0 * atr) return true;
     // Fresh swing low bounce
     if (swingLows.length > 0) {
       const lastLow = swingLows[swingLows.length - 1].price;
       if (current >= lastLow && current - lastLow <= 1.0 * atr) return true;
     }
   } else {
-    // EMA21 proximity
-    if (current <= ema21 && ema21 - current <= 1.0 * atr) return true;
+    // EMA20 proximity
+    if (current <= ema20 && ema20 - current <= 1.0 * atr) return true;
     // Fresh swing high rejection
     if (swingHighs.length > 0) {
       const lastHigh = swingHighs[swingHighs.length - 1].price;
@@ -365,8 +365,8 @@ export function calculateConfidence(
       label: "Harga di Value Zone",
       passed: valueZone,
       weight: 0.13,
-      actualValue: valueZone ? "near EMA21 / recent swing" : "outside value zone",
-      requiredThreshold: "EMA21 1ATR; BUY recent swing-low bounce / SELL recent swing-high rejection",
+      actualValue: valueZone ? "near EMA20 / recent swing" : "outside value zone",
+      requiredThreshold: "EMA20 1ATR; BUY recent swing-low bounce / SELL recent swing-high rejection",
       reason: valueZone ? "Harga mendekati value zone." : "Harga belum mendekati value zone.",
       timeframe: "M15",
     },
