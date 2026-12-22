@@ -10,51 +10,59 @@ const SYMBOL_MAP: Record<string, string> = {
   EURUSD: 'FX:EURUSD',
   GBPUSD: 'FX:GBPUSD',
   USDJPY: 'FX:USDJPY',
-  BTCUSD: 'BINANCE:BTCUSDT',
+  // Sesuai feed yang dipakai contoh chart TradingView (BTCUSD Bitstamp).
+  BTCUSD: 'BITSTAMP:BTCUSD',
 };
+
+const STUDIES = [
+  { id: 'MAExp@tv-basicstudies', inputs: { length: 50 } },
+  { id: 'MAExp@tv-basicstudies', inputs: { length: 200 } },
+  { id: 'RSI@tv-basicstudies', inputs: { length: 14 } },
+];
 
 export function TradingViewWidget({ pair }: TradingViewWidgetProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const { theme } = useTheme();
   const symbol = SYMBOL_MAP[pair] || 'FX:EURUSD';
-  const containerId = `tradingview_${pair}_${theme}`;
 
   useEffect(() => {
     if (!containerRef.current) return;
-
-    containerRef.current.innerHTML = '';
+    const container = containerRef.current;
+    container.innerHTML = '';
 
     const dark = theme === 'dark';
+    let cancelled = false;
     const script = document.createElement('script');
     script.src = 'https://s3.tradingview.com/tv.js';
     script.async = true;
     script.onload = () => {
-      if (typeof window.TradingView !== 'undefined' && containerRef.current) {
-        new window.TradingView.widget({
-          autosize: true,
-          symbol,
-          interval: '60',
-          timezone: 'Etc/UTC',
-          theme: dark ? 'dark' : 'light',
-          style: '1',
-          locale: 'id',
-          toolbar_bg: dark ? '#0d1117' : '#f8fafc',
-          enable_publishing: false,
-          hide_side_toolbar: false,
-          allow_symbol_change: true,
-          container_id: containerRef.current.id,
-          backgroundColor: dark ? '#0d1117' : '#ffffff',
-          gridColor: dark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(15, 23, 42, 0.06)',
-        });
-      }
+      if (cancelled || !window.TradingView) return;
+      new window.TradingView.widget({
+        autosize: true,
+        symbol,
+        interval: '60',
+        timezone: 'Asia/Jakarta',
+        theme: dark ? 'dark' : 'light',
+        style: '1',
+        locale: 'id',
+        toolbar_bg: dark ? '#0d1117' : '#f8fafc',
+        enable_publishing: false,
+        hide_side_toolbar: false,
+        allow_symbol_change: true,
+        withdateranges: true,
+        hide_volume: true,
+        container_id: container.id,
+        backgroundColor: dark ? '#0d1117' : '#ffffff',
+        gridColor: dark ? 'rgba(255, 255, 255, 0.06)' : 'rgba(15, 23, 42, 0.06)',
+        studies: STUDIES,
+      });
     };
-
     document.body.appendChild(script);
 
     return () => {
-      if (document.body.contains(script)) {
-        document.body.removeChild(script);
-      }
+      cancelled = true;
+      if (document.body.contains(script)) document.body.removeChild(script);
+      container.innerHTML = '';
     };
   }, [symbol, theme]);
 
@@ -68,11 +76,14 @@ export function TradingViewWidget({ pair }: TradingViewWidgetProps) {
           </p>
           <h2 className="mt-1 text-base font-semibold text-foreground">Harga {pair}</h2>
         </div>
-        <p className="text-[11px] text-muted-foreground">TradingView · interval 1 jam</p>
       </div>
 
       <div className="panel overflow-hidden">
-        <div id={containerId} ref={containerRef} className="h-[380px] w-full sm:h-[460px] lg:h-[520px]" />
+        <div
+          id={`tradingview_${pair}_${theme}`}
+          ref={containerRef}
+          className="h-[420px] w-full sm:h-[520px] lg:h-[600px]"
+        />
       </div>
     </section>
   );
@@ -80,6 +91,8 @@ export function TradingViewWidget({ pair }: TradingViewWidgetProps) {
 
 declare global {
   interface Window {
-    TradingView: any;
+    TradingView: {
+      widget: new (options: Record<string, unknown>) => unknown;
+    };
   }
 }
