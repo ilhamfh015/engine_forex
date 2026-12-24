@@ -5,11 +5,12 @@ import test from "node:test";
 // local JSONL sink.
 process.env.ANALYSIS_LEDGER_ENABLED = "false";
 
-import { analyzePairForAlert, isGreen } from "./AlertService.js";
+import { analyzePairForAlert, isEntryReady, isGreen } from "./AlertService.js";
 import { calculateConfidence } from "./EntryConfidenceService.js";
-import { analyzeTrendFromCandles } from "./MarketStructureService.js";
+import { analyzeTrendFromCandles, selectPlanDirection } from "./MarketStructureService.js";
 import { getNewsRisk } from "./NewsService.js";
 import { buildTradeSetup } from "./TradeSetupService.js";
+import { applySetupAdvisory } from "./TradeSetupService.js";
 import { getCandles, getClosedCandles, type Candle } from "./TwelveDataService.js";
 
 const MINUTE_MS = 60_000;
@@ -127,6 +128,23 @@ test("notification scores match the website pipeline on identical closed H1 + M1
     assert.equal(actual.candleTime, closedM15.at(-1)?.datetime);
     assert.equal(actual.newsStatus, newsRisk.status);
     assert.equal(actual.newsHeadline, newsRisk.headline);
+
+    const plan = selectPlanDirection(trendH1, trendM15);
+    const advisedSetup = applySetupAdvisory(initialTradeSetup, {
+      score: confidence.score,
+      timeframeAligned: confidence.timeframeAligned,
+      checklist: confidence.checklist,
+      newsStatus: newsRisk.status,
+      directionValid: plan.valid,
+    });
+    const inZone = advisedSetup.currentPrice >= advisedSetup.entryZoneMin
+      && advisedSetup.currentPrice <= advisedSetup.entryZoneMax;
+    assert.equal(actual.entryReady, isEntryReady(confidence.timeframeAligned, confidence.score, confidence.entryScore));
+    assert.equal(actual.setupStatus, advisedSetup.status);
+    assert.equal(actual.currentPrice, advisedSetup.currentPrice);
+    assert.equal(actual.entryZoneMin, advisedSetup.entryZoneMin);
+    assert.equal(actual.entryZoneMax, advisedSetup.entryZoneMax);
+    assert.equal(actual.inZone, inZone);
 
     const providerRequests = requestedUrls
       .filter((url) => url.startsWith("https://api.twelvedata.com/time_series"))

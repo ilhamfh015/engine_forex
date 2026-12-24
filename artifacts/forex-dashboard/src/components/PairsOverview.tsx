@@ -71,7 +71,25 @@ export function PairsOverview({ pairs, selectedPair, onPairSelect }: PairsOvervi
               data-testid={`button-pair-${pair.pair}`}
             >
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold tracking-wide text-foreground">{pair.pair}</span>
+                <span className="flex items-center gap-1.5">
+                  <span className="text-xs font-bold tracking-wide text-foreground">{pair.pair}</span>
+                  {pair.entryReady ? (
+                    <span
+                      className="pill border-primary/30 bg-primary/10 px-1.5 py-0 text-[9px] font-semibold text-primary"
+                      data-testid={`badge-entry-ready-${pair.pair}`}
+                    >
+                      SIAP LIMIT
+                    </span>
+                  ) : pair.green ? (
+                    <span
+                      className="pill border-border/60 bg-muted/40 px-1.5 py-0 text-[9px] font-medium text-muted-foreground"
+                      title="Tren searah, tapi entry belum ≥ 60 — hanya bias, bukan entry market"
+                      data-testid={`badge-green-${pair.pair}`}
+                    >
+                      HIJAU
+                    </span>
+                  ) : null}
+                </span>
                 {selected ? (
                   <Check className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
                 ) : (

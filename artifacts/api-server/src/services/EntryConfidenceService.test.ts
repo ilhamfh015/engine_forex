@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   calculateConfidence,
+  GREEN_SCORE_THRESHOLD,
+  ENTRY_READY_SCORE_THRESHOLD,
+  isEntryReady,
+  isGreen,
   splitConfidenceScores,
   type ChecklistItem,
 } from "./EntryConfidenceService.js";
@@ -220,4 +224,17 @@ test("INSUFFICIENT_DATA marks score unavailable instead of inventing a market re
   assert.equal(result.entryScore, 0);
   assert.ok(result.checklist.every((c) => c.scoreContribution === 0));
   assert.match(result.note, /tidak tersedia/i);
+});
+
+test("isGreen requires alignment and score above the green threshold", () => {
+  assert.equal(isGreen(true, GREEN_SCORE_THRESHOLD + 1), true);
+  assert.equal(isGreen(true, GREEN_SCORE_THRESHOLD), false);
+  assert.equal(isGreen(false, 100), false);
+});
+
+test("isEntryReady requires green plus entry score at the ready threshold", () => {
+  assert.equal(isEntryReady(true, GREEN_SCORE_THRESHOLD + 1, ENTRY_READY_SCORE_THRESHOLD), true);
+  assert.equal(isEntryReady(true, GREEN_SCORE_THRESHOLD + 1, ENTRY_READY_SCORE_THRESHOLD - 1), false);
+  assert.equal(isEntryReady(false, 100, 100), false);
+  assert.equal(isEntryReady(true, GREEN_SCORE_THRESHOLD - 1, ENTRY_READY_SCORE_THRESHOLD + 10), false);
 });

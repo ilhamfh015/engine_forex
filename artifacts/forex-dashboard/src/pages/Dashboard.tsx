@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
-import { AlertTriangle, Clock3, WifiOff } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Clock3, WifiOff } from 'lucide-react';
 import { Header } from '@/components/Header';
 import { TrendCard } from '@/components/TrendCard';
 import { ConfidenceCard } from '@/components/ConfidenceCard';
@@ -27,14 +27,24 @@ import {
 
 type Pair = 'EURUSD' | 'GBPUSD' | 'USDJPY' | 'BTCUSD';
 
+type RefreshPart = 'ok' | 'failed';
+
+interface ManualRefreshOutcome {
+  pair: Pair;
+  analysis: RefreshPart;
+  summary: RefreshPart;
+  at: number;
+}
+
 export default function Dashboard() {
   const [selectedPair, setSelectedPair] = useState<Pair>('EURUSD');
   const [isManualRefreshing, setIsManualRefreshing] = useState(false);
-  const [manualError, setManualError] = useState(false);
+  const [manualOutcome, setManualOutcome] = useState<ManualRefreshOutcome | null>(null);
   const queryClient = useQueryClient();
   const now = useNow();
 
   const autoRefresh = useCallback(() => {
+    setManualOutcome(null);
     queryClient.invalidateQueries({ queryKey: getGetAnalysisQueryKey(selectedPair) });
     queryClient.invalidateQueries({ queryKey: getGetAllPairsSummaryQueryKey() });
   }, [queryClient, selectedPair]);
@@ -70,28 +80,39 @@ export default function Dashboard() {
 
   const handleManualRefresh = useCallback(async () => {
     if (!beginManualRefresh()) return;
-    setManualError(false);
+    setManualOutcome(null);
     setIsManualRefreshing(true);
+    const pairAtStart = selectedPair;
     try {
       // `refresh: true` bypasses server-side caches for the active pair and
-      // every pair in the overview. One pair failing must not block the other.
-      // Manual refresh forces the selected pair only. The overview reuses the
-      // candle-boundary cache so it does not spend 8 provider credits at once.
-      const results = await Promise.allSettled([
+      // every pair in the overview. One failing must not block the other; the
+      // outcome is reported so the user knows whether all, some, or none of
+      // the data actually refreshed.
+      const [analysisResult, summaryResult] = await Promise.allSettled([
         queryClient.fetchQuery({
-          queryKey: getGetAnalysisQueryKey(selectedPair),
-          queryFn: ({ signal }) => getAnalysis(selectedPair, { refresh: true }, { signal }),
+          queryKey: getGetAnalysisQueryKey(pairAtStart),
+          queryFn: ({ signal }) => getAnalysis(pairAtStart, { refresh: true }, { signal }),
           staleTime: 0,
         }),
         queryClient.fetchQuery({
           queryKey: getGetAllPairsSummaryQueryKey(),
-          queryFn: ({ signal }) => getAllPairsSummary(undefined, { signal }),
+          queryFn: ({ signal }) => getAllPairsSummary({ refresh: true }, { signal }),
           staleTime: 0,
         }),
       ]);
-      if (results.some((result) => result.status === 'rejected')) setManualError(true);
+      setManualOutcome({
+        pair: pairAtStart,
+        analysis: analysisResult.status === 'fulfilled' ? 'ok' : 'failed',
+        summary: summaryResult.status === 'fulfilled' ? 'ok' : 'failed',
+        at: Date.now(),
+      });
     } catch {
-      setManualError(true);
+      setManualOutcome({
+        pair: pairAtStart,
+        analysis: 'failed',
+        summary: 'failed',
+        at: Date.now(),
+      });
     } finally {
       setIsManualRefreshing(false);
       completeManualRefresh();
@@ -99,15 +120,24 @@ export default function Dashboard() {
   }, [beginManualRefresh, completeManualRefresh, queryClient, selectedPair]);
 
   const handlePairChange = (pair: string) => {
-    setManualError(false);
+    setManualOutcome(null);
     setSelectedPair(pair as Pair);
   };
+
+  const manualStatus = manualOutcome
+    ? manualOutcome.analysis === 'ok' && manualOutcome.summary === 'ok'
+      ? 'full'
+      : manualOutcome.analysis === 'failed' && manualOutcome.summary === 'failed'
+        ? 'none'
+        : 'partial'
+    : null;
+  const manualFailed = manualStatus === 'none' || manualStatus === 'partial';
 
   if (isLoadingAnalysis && !analysis) {
     return <DashboardSkeleton />;
   }
 
-  if (!analysis && (analysisError || manualError)) {
+  if (!analysis && (analysisError || manualFailed)) {
     return (
       <div className="flex min-h-screen w-full items-center justify-center bg-background px-4">
         <div className="panel w-full max-w-md p-6 text-center">
@@ -147,6 +177,21 @@ export default function Dashboard() {
         ? `${selectedPair} diperdagangkan 24/7, jadi ini keterlambatan data dari feed — bukan pasar tutup. Jangan pakai bias, skor, dan level di bawah sebagai kondisi terkini.`
         : 'Feed data mungkin terlambat; periksa ulang sebelum memakai level di bawah.';
 
+  const refreshSuccess = manualStatus === 'full' && manualOutcome !== null;
+  const showRefreshWarning = !refreshSuccess && (manualOutcome !== null || !!analysisError);
+  const refreshParts = manualOutcome
+    ? {
+        ok: [
+          manualOutcome.analysis === 'ok' ? `analisa ${manualOutcome.pair}` : null,
+          manualOutcome.summary === 'ok' ? 'ringkasan 4 pair' : null,
+        ].filter((part): part is string => part !== null),
+        failed: [
+          manualOutcome.analysis === 'failed' ? `analisa ${manualOutcome.pair}` : null,
+          manualOutcome.summary === 'failed' ? 'ringkasan 4 pair' : null,
+        ].filter((part): part is string => part !== null),
+      }
+    : null;
+
   return (
     <div className="min-h-screen bg-background" data-testid="page-dashboard">
       <Header
@@ -160,14 +205,52 @@ export default function Dashboard() {
       />
 
       <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
-        {(analysisError || manualError) && (
+        {refreshSuccess && manualOutcome && (
+          <div
+            role="status"
+            data-testid="refresh-outcome"
+            data-status="full"
+            className="flex items-start gap-2.5 rounded-xl border border-primary/30 bg-primary/10 px-4 py-3 text-sm"
+          >
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+            <span className="text-foreground">
+              <strong className="font-semibold">Semua data berhasil diperbarui</strong> — analisa{' '}
+              {manualOutcome.pair} + ringkasan 4 pair · {formatWib(new Date(manualOutcome.at).toISOString())} WIB ·
+              candle M15 terakhir {formatWib(analysis.trendM15.candleTime)} WIB.
+            </span>
+          </div>
+        )}
+
+        {showRefreshWarning && (
           <div
             role="alert"
+            data-testid="refresh-outcome"
+            data-status={manualStatus ?? 'error'}
             className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm"
           >
             <span className="flex items-start gap-2 text-foreground">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" aria-hidden="true" />
-              Refresh gagal atau hanya sebagian data diperbarui. Yang tampil adalah analisa/data terakhir yang berhasil — periksa kesegaran data sebelum dipakai.
+              <span>
+                {manualOutcome && refreshParts && manualStatus === 'none' && (
+                  <>
+                    <strong className="font-semibold">Refresh gagal — belum ada data yang diperbarui.</strong> Yang tampil
+                    masih data terakhir yang berhasil; periksa kesegaran data sebelum dipakai.
+                  </>
+                )}
+                {manualOutcome && refreshParts && manualStatus === 'partial' && (
+                  <>
+                    <strong className="font-semibold">Hanya sebagian data diperbarui</strong> —{' '}
+                    {refreshParts.ok.join(' + ')} berhasil; {refreshParts.failed.join(' + ')} gagal dan masih memakai
+                    data sebelumnya.
+                  </>
+                )}
+                {!manualOutcome && (
+                  <>
+                    Refresh gagal atau hanya sebagian data diperbarui. Yang tampil adalah analisa/data terakhir yang
+                    berhasil — periksa kesegaran data sebelum dipakai.
+                  </>
+                )}
+              </span>
             </span>
             <button
               onClick={handleManualRefresh}

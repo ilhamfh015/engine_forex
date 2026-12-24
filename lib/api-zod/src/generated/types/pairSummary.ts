@@ -28,5 +28,9 @@ export interface PairSummary {
   trendH1: PairSummaryTrendH1;
   trendM15: PairSummaryTrendM15;
   newsStatus: PairSummaryNewsStatus;
+  /** Aligned H1/M15 trend with confluence above 60; a bias, not an entry trigger */
+  green: boolean;
+  /** Green bias with entry score at least 60; the actionable limit-plan alert */
+  entryReady: boolean;
   timestamp: Date;
 }

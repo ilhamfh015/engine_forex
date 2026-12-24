@@ -19,8 +19,17 @@ import {
   type SupportedPair,
   type TrendDirection,
 } from "./MarketStructureService.js";
-import { calculateConfidence, type ChecklistItem } from "./EntryConfidenceService.js";
-import { buildTradeSetup } from "./TradeSetupService.js";
+import {
+  calculateConfidence,
+  isEntryReady,
+  isGreen,
+  type ChecklistItem,
+} from "./EntryConfidenceService.js";
+import {
+  applySetupAdvisory,
+  buildTradeSetup,
+  type TradeSetupStatus,
+} from "./TradeSetupService.js";
 import { recordAnalysisSnapshot } from "./AnalysisLedgerService.js";
 import { appendSignalSnapshot } from "./SignalHistoryService.js";
 import {
@@ -44,8 +53,7 @@ import {
   type NotificationPairSnapshot,
 } from "./NotificationHistoryService.js";
 
-/** A pair is "green" when both timeframes are trending in the same direction and the score clears this bar. */
-export const GREEN_SCORE_THRESHOLD = 60;
+export { GREEN_SCORE_THRESHOLD, isEntryReady, isGreen } from "./EntryConfidenceService.js";
 
 /** Same closed-candle window used by GET /analysis/:pair. */
 const CANDLE_HISTORY = 100;
@@ -180,10 +188,19 @@ export interface AlertPairResult {
   entryLevel: string;
   aligned: boolean;
   green: boolean;
+  /** Green bias whose entry score clears ENTRY_READY_SCORE_THRESHOLD. */
+  entryReady?: boolean;
+  setupStatus?: TradeSetupStatus;
+  currentPrice?: number;
+  entryZoneMin?: number;
+  entryZoneMax?: number;
+  inZone?: boolean;
   entryPrice?: number;
   stopLoss?: number;
+  tp1?: number;
   tp2?: number;
   riskRewardRatio?: number;
+  riskPoints?: number;
   /** Confidence checklist details retained for later review/analysis. */
   checklist?: ChecklistItem[];
   /** Open time (UTC) of the newest closed M15 candle used for this read. */
@@ -192,10 +209,6 @@ export interface AlertPairResult {
   newsHeadline?: string;
   /** Impactful calendar events for this pair's currencies. */
   newsEvents?: EconomicEvent[];
-}
-
-export function isGreen(aligned: boolean, score: number): boolean {
-  return aligned && score > GREEN_SCORE_THRESHOLD;
 }
 
 /** Resolve with the promise, or reject once `ms` elapses. Keeps callers bounded. */
@@ -279,6 +292,18 @@ async function analyzePairNow(pair: SupportedPair): Promise<AlertPairResult> {
     setup.riskRewardRatio,
     newsRisk,
   );
+  const tradeSetup = applySetupAdvisory(setup, {
+    score: confidence.score,
+    timeframeAligned: confidence.timeframeAligned,
+    checklist: confidence.checklist,
+    newsStatus: newsRisk.status,
+    directionValid: plan.valid,
+  });
+  const green = confidence.scoreAvailable && isGreen(confidence.timeframeAligned, confidence.score);
+  const entryReady = confidence.scoreAvailable
+    && isEntryReady(confidence.timeframeAligned, confidence.score, confidence.entryScore);
+  const inZone = tradeSetup.currentPrice >= tradeSetup.entryZoneMin
+    && tradeSetup.currentPrice <= tradeSetup.entryZoneMax;
 
   // Record the same decision context the dashboard logs so the development
   // ledger covers cron runs as well as manual analysis. Best-effort only.
@@ -290,7 +315,7 @@ async function analyzePairNow(pair: SupportedPair): Promise<AlertPairResult> {
     trendH1,
     trendM15,
     confidence,
-    setup,
+    setup: tradeSetup,
     summary: null,
     newsRisk,
   });
@@ -304,14 +329,14 @@ async function analyzePairNow(pair: SupportedPair): Promise<AlertPairResult> {
     trendH1,
     trendM15,
     confidence,
-    setup,
+    setup: tradeSetup,
     newsRisk,
   });
 
   return {
     pair,
     ok: true,
-    direction: setup.direction,
+    direction: tradeSetup.direction,
     score: confidence.score,
     scoreAvailable: confidence.scoreAvailable,
     level: confidence.level,
@@ -320,12 +345,20 @@ async function analyzePairNow(pair: SupportedPair): Promise<AlertPairResult> {
     entryScore: confidence.entryScore,
     entryLevel: confidence.entryLevel,
     aligned: confidence.timeframeAligned,
-    green: confidence.scoreAvailable && isGreen(confidence.timeframeAligned, confidence.score),
+    green,
+    entryReady,
+    setupStatus: tradeSetup.status,
+    currentPrice: tradeSetup.currentPrice,
+    entryZoneMin: tradeSetup.entryZoneMin,
+    entryZoneMax: tradeSetup.entryZoneMax,
+    inZone,
     checklist: confidence.checklist,
-    entryPrice: setup.entryPrice,
-    stopLoss: setup.stopLoss,
-    tp2: setup.tp2,
-    riskRewardRatio: setup.riskRewardRatio,
+    entryPrice: tradeSetup.entryPrice,
+    stopLoss: tradeSetup.stopLoss,
+    tp1: tradeSetup.tp1,
+    tp2: tradeSetup.tp2,
+    riskRewardRatio: tradeSetup.riskRewardRatio,
+    riskPoints: tradeSetup.riskPoints,
     candleTime: closedM15[closedM15.length - 1]?.datetime,
     newsStatus: newsRisk.status,
     newsHeadline: newsRisk.headline,
@@ -346,6 +379,45 @@ function formatLevel(pair: SupportedPair, value: number | undefined): string {
   if (value === undefined || !Number.isFinite(value)) return "n/a";
   const decimals = PRICE_DECIMALS[pair] ?? 5;
   return value.toFixed(decimals);
+}
+
+/** Green rows worth surfacing as a limit plan: entry score clears the bar or setup is already READY. */
+function isActionableGreen(row: AlertPairResult): boolean {
+  return row.green && (row.entryReady === true || row.setupStatus === "READY");
+}
+
+function formatZoneLocation(row: AlertPairResult): string {
+  const { currentPrice, entryZoneMin, entryZoneMax } = row;
+  if (
+    currentPrice === undefined
+    || entryZoneMin === undefined
+    || entryZoneMax === undefined
+  ) {
+    return "";
+  }
+  if (currentPrice >= entryZoneMin && currentPrice <= entryZoneMax) {
+    return "harga di dalam zona entry";
+  }
+  const distance = currentPrice > entryZoneMax
+    ? currentPrice - entryZoneMax
+    : entryZoneMin - currentPrice;
+  const side = currentPrice > entryZoneMax ? "di atas" : "di bawah";
+  const risk = row.riskPoints ?? (
+    row.entryPrice !== undefined && row.stopLoss !== undefined
+      ? Math.abs(row.entryPrice - row.stopLoss)
+      : 0
+  );
+  const amount = risk > 0
+    ? `${(distance / risk).toFixed(1)}R`
+    : `${formatLevel(row.pair, distance)} pts`;
+  return `harga ${amount} ${side} zona entry`;
+}
+
+function formatStatusLine(row: AlertPairResult): string {
+  const status = row.setupStatus ?? "WAIT";
+  const location = formatZoneLocation(row);
+  const head = location ? `Status: ${status} — ${location}.` : `Status: ${status}.`;
+  return isActionableGreen(row) ? head : `${head} Belum layak entry.`;
 }
 
 const IMPACT_ICON: Record<NewsImpact, string> = {
@@ -468,14 +540,15 @@ export function buildNewsSection(events: EconomicEvent[] | null, reference: Date
 }
 
 function summaryLine(pairs: AlertPairResult[], news: SessionNews): string {
-  const green = pairs.filter((row) => row.ok && row.scoreAvailable && row.green).length;
-  const other = pairs.length - green;
+  const greenRows = pairs.filter((row) => row.ok && row.scoreAvailable && row.green);
+  const readyCount = greenRows.filter(isActionableGreen).length;
+  const other = pairs.length - greenRows.length;
   const newsLabel = news.unavailable
     ? "berita tidak tersedia"
     : news.rows.length === 0
       ? "tidak ada berita"
       : `${news.rows.length} berita berdampak`;
-  const base = `Ringkas: ${green} hijau, ${other} belum, ${newsLabel}.`;
+  const base = `Ringkas: ${greenRows.length} hijau, ${readyCount} siap limit, ${other} belum, ${newsLabel}.`;
   const trendStrongEntryWeak = pairs.filter(
     (row) => row.ok && row.scoreAvailable && row.trendScore >= 60 && row.entryScore < 41,
   ).length;
@@ -523,24 +596,44 @@ export function buildReport(
       continue;
     }
 
+    const actionable = isActionableGreen(row);
+    const label = row.setupStatus === "READY"
+      ? "ENTRY READY"
+      : actionable
+        ? "SIAP LIMIT"
+        : "HIJAU (BIAS)";
     const event = nextPairEvent(row, closedAt);
     const warning = event
       ? ` · ${IMPACT_ICON[event.impact]} ${formatEventTime(event.scheduledAt)} ${event.country}`
       : "";
-    const trade =
-      `Entry ${formatLevel(row.pair, row.entryPrice)}` +
-      ` · SL ${formatLevel(row.pair, row.stopLoss)}` +
-      ` · TP2 ${formatLevel(row.pair, row.tp2)}` +
-      ` · RR 1:${row.riskRewardRatio?.toFixed(2) ?? "n/a"}`;
-    pairBlocks.push([`${headline}${marketTag}${warning}`, split, candleLine, trade].join("\n"));
+    const levels =
+      `SL ${formatLevel(row.pair, row.stopLoss)}` +
+      ` · TP1 ${formatLevel(row.pair, row.tp1)}` +
+      ` · TP2 ${formatLevel(row.pair, row.tp2)}`;
+    const planLines = row.setupStatus === "READY"
+      ? [`Entry ${formatLevel(row.pair, row.entryPrice)} · ${levels}`]
+      : actionable
+        ? [
+            `LIMIT ${row.direction} ${formatLevel(row.pair, row.entryPrice)} · ${levels}`,
+            "Berlaku 8 candle M15 · bukan market entry",
+          ]
+        : [];
+    pairBlocks.push([
+      `${headline} · ${label}${marketTag}${warning}`,
+      split,
+      candleLine,
+      formatStatusLine(row),
+      ...planLines,
+    ].join("\n"));
   }
   lines.push(pairBlocks.join("\n\n"));
 
   const hasGreen = pairs.some((row) => row.ok && row.scoreAvailable && row.green);
+  const hasActionable = pairs.some((row) => row.ok && row.scoreAvailable && isActionableGreen(row));
   return {
     title: "PAIR SIGNAL",
     body: lines.join("\n"),
-    priority: hasGreen ? "high" : "default",
+    priority: hasActionable ? "high" : "default",
     hasGreen,
   };
 }
@@ -633,11 +726,19 @@ function notificationPairs(pairs: AlertPairResult[]): NotificationPairSnapshot[]
     entryLevel: row.entryLevel,
     aligned: row.aligned,
     green: row.green,
+    ...(row.entryReady !== undefined ? { entryReady: row.entryReady } : {}),
+    ...(row.setupStatus ? { setupStatus: row.setupStatus } : {}),
+    ...(row.currentPrice !== undefined ? { currentPrice: row.currentPrice } : {}),
+    ...(row.entryZoneMin !== undefined ? { entryZoneMin: row.entryZoneMin } : {}),
+    ...(row.entryZoneMax !== undefined ? { entryZoneMax: row.entryZoneMax } : {}),
+    ...(row.inZone !== undefined ? { inZone: row.inZone } : {}),
     ...(row.checklist ? { checklist: row.checklist.map((item) => ({ ...item })) } : {}),
     ...(row.entryPrice !== undefined ? { entryPrice: row.entryPrice } : {}),
     ...(row.stopLoss !== undefined ? { stopLoss: row.stopLoss } : {}),
+    ...(row.tp1 !== undefined ? { tp1: row.tp1 } : {}),
     ...(row.tp2 !== undefined ? { tp2: row.tp2 } : {}),
     ...(row.riskRewardRatio !== undefined ? { riskRewardRatio: row.riskRewardRatio } : {}),
+    ...(row.riskPoints !== undefined ? { riskPoints: row.riskPoints } : {}),
     ...(row.candleTime ? { candleTime: row.candleTime } : {}),
     ...(row.newsStatus ? { newsStatus: row.newsStatus } : {}),
     ...(row.newsHeadline ? { newsHeadline: row.newsHeadline } : {}),

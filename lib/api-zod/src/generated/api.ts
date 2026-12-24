@@ -122,6 +122,8 @@ export const GetAnalysisResponse = zod.object({
   "reason": zod.string().describe('Multi-line narrative explaining the bias')
 }).describe('Overall trading bias summary with a heuristic confluence score'),
   "timeframeAligned": zod.boolean().describe('True only when H1 and M15 are both trending in the same direction'),
+  "green": zod.boolean().describe('Aligned H1\/M15 trend with confluence above 60; a bias, not an entry trigger'),
+  "entryReady": zod.boolean().describe('Green bias with entry score at least 60; the actionable limit-plan alert'),
   "tradeAllowed": zod.boolean().describe('Legacy compatibility field; always true because analysis never hard-blocks setups. Use note, checklist, score, and tradeSetup.status for advisory context.'),
   "note": zod.string().describe('Risk-aware explanation of the confidence result'),
   "newsRisk": zod.object({
@@ -212,6 +214,8 @@ export const GetAllPairsSummaryResponseItem = zod.object({
   "trendH1": zod.enum(['BUY', 'SELL']),
   "trendM15": zod.enum(['BUY', 'SELL']),
   "newsStatus": zod.enum(['CLEAR', 'CAUTION', 'HIGH_RISK', 'UNAVAILABLE']),
+  "green": zod.boolean().describe('Aligned H1\/M15 trend with confluence above 60; a bias, not an entry trigger'),
+  "entryReady": zod.boolean().describe('Green bias with entry score at least 60; the actionable limit-plan alert'),
   "timestamp": zod.coerce.date()
 }).describe('Quick summary for a single pair')
 export const GetAllPairsSummaryResponse = zod.array(GetAllPairsSummaryResponseItem)

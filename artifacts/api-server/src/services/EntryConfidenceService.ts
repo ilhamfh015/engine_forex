@@ -181,6 +181,22 @@ function scoreToLevel(score: number): ConfidenceLevel {
   return "Low";
 }
 
+/** Green trend bias threshold on the combined confluence score. */
+export const GREEN_SCORE_THRESHOLD = 60;
+
+/** Green trend bias is only promoted to an actionable limit plan when entry timing clears this bar. */
+export const ENTRY_READY_SCORE_THRESHOLD = 60;
+
+/** Aligned H1/M15 trend with confluence above the green bar; a bias, not an entry trigger. */
+export function isGreen(aligned: boolean, score: number): boolean {
+  return aligned && score > GREEN_SCORE_THRESHOLD;
+}
+
+/** Green (aligned + confluence > 60) with a decent entry score; not a calibrated win probability. */
+export function isEntryReady(aligned: boolean, score: number, entryScore: number): boolean {
+  return isGreen(aligned, score) && entryScore >= ENTRY_READY_SCORE_THRESHOLD;
+}
+
 /**
  * Checklist groups used for the two separate reads. News risk is deliberately
  * left out of both: it is a separate risk input, not trend strength or entry

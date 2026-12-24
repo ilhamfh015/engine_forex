@@ -11,7 +11,7 @@ import {
   GetAnalysisHistoryParams,
 } from "@workspace/api-zod";
 import { analyzeTrendFromCandles, selectPlanDirection, SUPPORTED_PAIRS } from "../services/MarketStructureService.js";
-import { calculateConfidence } from "../services/EntryConfidenceService.js";
+import { calculateConfidence, isEntryReady, isGreen } from "../services/EntryConfidenceService.js";
 import { generateSummary } from "../services/SummaryService.js";
 import { applySetupAdvisory, buildTradeSetup } from "../services/TradeSetupService.js";
 import { getCandles, getClosedCandles } from "../services/TwelveDataService.js";
@@ -106,6 +106,8 @@ router.get("/analysis/:pair", async (req: Request, res: Response) => {
       newsStatus: newsRisk.status,
       directionValid: plan.valid,
     });
+    const green = confidence.scoreAvailable && isGreen(timeframeAligned, score);
+    const entryReady = confidence.scoreAvailable && isEntryReady(timeframeAligned, score, entryScore);
 
     // 4b. Best-effort compact signal log (no DATABASE dependency)
     // so history can be browsed even in local dev.
@@ -200,6 +202,8 @@ router.get("/analysis/:pair", async (req: Request, res: Response) => {
       dataQuality: confidence.dataQuality,
       summary,
       timeframeAligned,
+      green,
+      entryReady,
       tradeAllowed,
       note,
       tradeSetup,
@@ -297,6 +301,8 @@ router.get("/analysis/pairs/summary", async (req: Request, res: Response) => {
       trendH1: string;
       trendM15: string;
       newsStatus: string;
+      green: boolean;
+      entryReady: boolean;
       timestamp: string;
     }> = [];
 
@@ -326,7 +332,16 @@ router.get("/analysis/pairs/summary", async (req: Request, res: Response) => {
           h1Structure: trendH1.structure,
         },
       );
-      const { score, level, trendScore, trendLevel, entryScore, entryLevel } = calculateConfidence(
+      const {
+        score,
+        level,
+        trendScore,
+        trendLevel,
+        entryScore,
+        entryLevel,
+        scoreAvailable,
+        timeframeAligned,
+      } = calculateConfidence(
         pair,
         trendH1,
         trendM15,
@@ -347,6 +362,8 @@ router.get("/analysis/pairs/summary", async (req: Request, res: Response) => {
         trendH1: trendH1.direction,
         trendM15: trendM15.direction,
         newsStatus: newsRisk.status,
+        green: scoreAvailable && isGreen(timeframeAligned, score),
+        entryReady: scoreAvailable && isEntryReady(timeframeAligned, score, entryScore),
         timestamp: new Date().toISOString(),
       });
     }

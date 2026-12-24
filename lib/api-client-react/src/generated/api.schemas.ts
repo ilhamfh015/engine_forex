@@ -442,6 +442,10 @@ export interface MarketAnalysis {
   summary: MarketSummary;
   /** True only when H1 and M15 are both trending in the same direction */
   timeframeAligned: boolean;
+  /** Aligned H1/M15 trend with confluence above 60; a bias, not an entry trigger */
+  green: boolean;
+  /** Green bias with entry score at least 60; the actionable limit-plan alert */
+  entryReady: boolean;
   /**
      * Legacy compatibility field; always true because analysis never hard-blocks setups. Use note, checklist, score, and tradeSetup.status for advisory context.
      * @deprecated
@@ -576,6 +580,10 @@ export interface PairSummary {
   trendH1: PairSummaryTrendH1;
   trendM15: PairSummaryTrendM15;
   newsStatus: PairSummaryNewsStatus;
+  /** Aligned H1/M15 trend with confluence above 60; a bias, not an entry trigger */
+  green: boolean;
+  /** Green bias with entry score at least 60; the actionable limit-plan alert */
+  entryReady: boolean;
   timestamp: string;
 }
 

@@ -80,6 +80,23 @@ export function OverviewBar({ analysis, pair }: OverviewBarProps) {
   const price = analysis.trendM15?.currentPrice ?? analysis.tradeSetup.currentPrice;
   const freshness = candleFreshness(analysis.trendM15.candleTime, now, 15, marketKind(pair));
   const freshnessTone = FRESHNESS_COPY[freshness.state];
+  const signal = analysis.entryReady
+    ? {
+        label: 'SIAP LIMIT',
+        className: 'border-primary/30 bg-primary/10 text-primary',
+        hint: 'Entry ≥ 60 · limit di level rencana, bukan market entry',
+      }
+    : analysis.green
+      ? {
+          label: 'HIJAU (BIAS)',
+          className: 'border-amber-500/25 bg-amber-500/10 text-amber-500',
+          hint: 'Entry < 60 · tunggu harga masuk zona entry',
+        }
+      : {
+          label: 'BELUM HIJAU',
+          className: 'border-border/60 bg-muted/30 text-muted-foreground',
+          hint: 'Tren belum searah atau Gabungan ≤ 60',
+        };
 
   return (
     <section
@@ -128,6 +145,12 @@ export function OverviewBar({ analysis, pair }: OverviewBarProps) {
               <span className="font-medium text-foreground">tidak tersedia</span>
             )}
           </p>
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5" data-testid="signal-state">
+            <span className={`pill border px-1.5 py-0 text-[10px] font-semibold ${signal.className}`}>
+              {signal.label}
+            </span>
+            <span className="text-[10px] leading-snug text-muted-foreground">{signal.hint}</span>
+          </div>
         </div>
 
         <div className="bg-card/90 p-4">

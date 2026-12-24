@@ -48,3 +48,8 @@ Thumbs.db
 .cache/
 .local/
 /.vercel/
+
+# Local secrets
+.env
+.env.*
+!.env.example

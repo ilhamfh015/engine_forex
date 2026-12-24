@@ -556,6 +556,12 @@ components:
         timeframeAligned:
           type: boolean
           description: True only when H1 and M15 are both trending in the same direction
+        green:
+          type: boolean
+          description: Aligned H1/M15 trend with confluence above 60; a bias, not an entry trigger
+        entryReady:
+          type: boolean
+          description: Green bias with entry score at least 60; the actionable limit-plan alert
         tradeAllowed:
           type: boolean
           deprecated: true
@@ -594,6 +600,8 @@ components:
         - scoreBreakdown
         - summary
         - timeframeAligned
+        - green
+        - entryReady
         - tradeAllowed
         - note
         - newsRisk
@@ -667,6 +675,12 @@ components:
         newsStatus:
           type: string
           enum: [CLEAR, CAUTION, HIGH_RISK, UNAVAILABLE]
+        green:
+          type: boolean
+          description: Aligned H1/M15 trend with confluence above 60; a bias, not an entry trigger
+        entryReady:
+          type: boolean
+          description: Green bias with entry score at least 60; the actionable limit-plan alert
         timestamp:
           type: string
           format: date-time
@@ -682,4 +696,6 @@ components:
         - trendH1
         - trendM15
         - newsStatus
+        - green
+        - entryReady
         - timestamp

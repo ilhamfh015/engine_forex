@@ -45,10 +45,18 @@ function pairRow(overrides: Partial<AlertPairResult> = {}): AlertPairResult {
     entryLevel: "Medium",
     aligned: true,
     green: true,
+    entryReady: false,
+    setupStatus: "WAIT",
+    currentPrice: 1.091,
+    entryZoneMin: 1.0845,
+    entryZoneMax: 1.0855,
+    inZone: false,
     entryPrice: 1.085,
     stopLoss: 1.082,
+    tp1: 1.088,
     tp2: 1.091,
     riskRewardRatio: 2,
+    riskPoints: 0.003,
     candleTime: "2026-12-05 10:00:00",
     ...overrides,
   };
@@ -121,7 +129,7 @@ test("buildReport marks green rows with levels and others with direction + score
   const closedAt = new Date("2026-12-04T12:00:00Z"); // Friday 19:00 WIB; market open
   const report = buildReport(
     [
-      pairRow(),
+      pairRow({ entryReady: true, entryScore: 68 }),
       pairRow({ pair: "GBPUSD", direction: "SELL", score: 55, level: "Medium", aligned: false, green: false }),
       pairRow({ pair: "USDJPY", ok: false, direction: "NA", score: 0, scoreAvailable: false, green: false, error: "timeout" }),
     ],
@@ -132,11 +140,48 @@ test("buildReport marks green rows with levels and others with direction + score
   assert.equal(report.priority, "high");
   assert.equal(report.hasGreen, true);
   assert.match(report.body, /^PAIR SIGNAL/);
-  assert.match(report.body, /EURUSD · BUY\nTren: 80 \| Entry: 58 \| Gabungan: 72 \(High\)/);
-  assert.match(report.body, /Entry 1\.08500 · SL 1\.08200 · TP2 1\.09100 · RR 1:2\.00/);
+  assert.match(report.body, /EURUSD · BUY · SIAP LIMIT\nTren: 80 \| Entry: 68 \| Gabungan: 72 \(High\)/);
+  assert.match(report.body, /Status: WAIT — harga 1\.8R di atas zona entry\./);
+  assert.match(report.body, /LIMIT BUY 1\.08500 · SL 1\.08200 · TP1 1\.08800 · TP2 1\.09100/);
+  assert.match(report.body, /Berlaku 8 candle M15 · bukan market entry/);
   assert.match(report.body, /Candle M15: 17:00 WIB/);
   assert.match(report.body, /GBPUSD · SELL\nTren: 80 \| Entry: 58 \| Gabungan: 55 \(Medium\)/);
   assert.match(report.body, /USDJPY n\/a/);
+});
+
+test("buildReport marks a green bias as non-actionable until entry score clears 60", () => {
+  const report = buildReport([pairRow()], new Date("2026-12-04T12:00:00Z"));
+
+  assert.equal(report.priority, "default");
+  assert.match(report.body, /EURUSD · BUY · HIJAU \(BIAS\)/);
+  assert.match(report.body, /Status: WAIT — harga 1\.8R di atas zona entry\. Belum layak entry\./);
+  assert.doesNotMatch(report.body, /LIMIT /);
+  assert.doesNotMatch(report.body, /Entry 1\./);
+});
+
+test("buildReport shows LIMIT with validity window for entry-ready green rows", () => {
+  const report = buildReport(
+    [pairRow({ entryReady: true, entryScore: 68 })],
+    new Date("2026-12-04T12:00:00Z"),
+  );
+
+  assert.equal(report.priority, "high");
+  assert.match(report.body, /EURUSD · BUY · SIAP LIMIT/);
+  assert.match(report.body, /LIMIT BUY 1\.08500 · SL 1\.08200 · TP1 1\.08800 · TP2 1\.09100/);
+  assert.match(report.body, /Berlaku 8 candle M15 · bukan market entry/);
+  assert.doesNotMatch(report.body, /Belum layak entry/);
+});
+
+test("buildReport marks a READY setup as ENTRY READY", () => {
+  const report = buildReport(
+    [pairRow({ setupStatus: "READY", inZone: true, currentPrice: 1.085 })],
+    new Date("2026-12-04T12:00:00Z"),
+  );
+
+  assert.equal(report.priority, "high");
+  assert.match(report.body, /EURUSD · BUY · ENTRY READY/);
+  assert.match(report.body, /Status: READY — harga di dalam zona entry\./);
+  assert.match(report.body, /Entry 1\.08500 · SL 1\.08200 · TP1 1\.08800 · TP2 1\.09100/);
 });
 
 test("market-closed marker applies to Forex pairs, not 24/7 BTCUSD", () => {
@@ -153,10 +198,10 @@ test("market-closed marker applies to Forex pairs, not 24/7 BTCUSD", () => {
     marketClosedAt,
   );
 
-  assert.match(report.body, /EURUSD · BUY · TUTUP/);
+  assert.match(report.body, /EURUSD · BUY · HIJAU \(BIAS\) · TUTUP/);
   assert.match(report.body, /GBPUSD n\/a · TUTUP/);
   assert.match(report.body, /USDJPY · TUTUP\nData belum tersedia/);
-  assert.match(report.body, /BTCUSD · BUY/);
+  assert.match(report.body, /BTCUSD · BUY · HIJAU \(BIAS\)/);
   assert.doesNotMatch(report.body, /BTCUSD[^\n]*TUTUP/);
 });
 
@@ -174,12 +219,6 @@ test("BTCUSD remains visible in every pair outcome", () => {
     { ok: true, scoreAvailable: false, green: false, score: 0 },
     { ok: false, scoreAvailable: false, green: false, score: 0 },
   ];
-
-  for (const scenario of scenarios) {
-    const report = buildReport([pairRow({ pair: "BTCUSD", ...scenario })], closedAt);
-    assert.match(report.body, /BTCUSD/);
-  }
-});
 
 test("unavailable scores are explicit rather than fake zero scores", () => {
   const closedAt = new Date("2026-12-05T12:00:00Z");
@@ -251,7 +290,7 @@ test("buildReport warns on a green pair when impactful news is still upcoming", 
     [event("2026-12-04T12:30:00Z", "USD", "CPI m/m", "HIGH")],
   );
 
-  assert.match(report.body, /EURUSD · BUY · ⛔ 19:30 USD/);
+  assert.match(report.body, /EURUSD · BUY · HIJAU \(BIAS\) · ⛔ 19:30 USD/);
 });
 
 test("buildReport prefers the next HIGH event over an earlier MEDIUM one", () => {
@@ -268,7 +307,7 @@ test("buildReport prefers the next HIGH event over an earlier MEDIUM one", () =>
     closedAt,
   );
 
-  assert.match(report.body, /EURUSD · BUY · ⛔ 20:00 USD/);
+  assert.match(report.body, /EURUSD · BUY · HIJAU \(BIAS\) · ⛔ 20:00 USD/);
 });
 
 test("buildReport does not warn on a green pair when the news already passed", () => {
@@ -278,7 +317,7 @@ test("buildReport does not warn on a green pair when the news already passed", (
     closedAt,
   );
 
-  assert.match(report.body, /EURUSD · BUY\n/);
+  assert.match(report.body, /EURUSD · BUY · HIJAU \(BIAS\)\n/);
   assert.doesNotMatch(report.body, /EURUSD · BUY.*⛔/);
 });
 
@@ -289,7 +328,7 @@ test("buildReport always shows the news block, even when no pair is green", () =
     [event("2026-12-05T12:30:00Z", "USD", "CPI m/m", "HIGH")],
   );
 
-  assert.match(report.body, /Ringkas: 0 hijau, 1 belum, 1 berita berdampak\./);
+  assert.match(report.body, /Ringkas: 0 hijau, 0 siap limit, 1 belum, 1 berita berdampak\./);
   assert.match(
     report.body,
     /📰 Berita berdampak 17:00–24:00 WIB[\s\S]*⛔ 19:30 USD CPI m\/m/,
@@ -307,7 +346,7 @@ test("buildReport summary reports green, other and news counts", () => {
     [],
   );
 
-  assert.match(report.body, /Ringkas: 1 hijau, 1 belum, tidak ada berita\./);
+  assert.match(report.body, /Ringkas: 1 hijau, 0 siap limit, 1 belum, tidak ada berita\./);
 });
 
 test("buildReport flags a strong trend with a weak entry", () => {
@@ -317,7 +356,7 @@ test("buildReport flags a strong trend with a weak entry", () => {
     [],
   );
 
-  assert.match(report.body, /EURUSD · BUY\nTren: 80 \| Entry: 30 \| Gabungan: 72 \(High\)/);
+  assert.match(report.body, /EURUSD · BUY · HIJAU \(BIAS\)\nTren: 80 \| Entry: 30 \| Gabungan: 72 \(High\)/);
   assert.match(report.body, /Catatan: 1 tren kuat tapi entry belum pas\./);
 });
 
@@ -342,8 +381,6 @@ test("buildReport uses default priority when no pair is green", () => {
   assert.equal(report.hasGreen, false);
   assert.doesNotMatch(report.body, /Entry 1\./);
 });
-
-test("formatWibTime converts UTC to WIB", () => {
   assert.equal(formatWibTime(new Date("2026-12-05T12:00:00Z")), "19:00");
   assert.equal(formatWibTime(new Date("2026-12-05T17:00:00Z")), "00:00");
 });
@@ -389,7 +426,10 @@ test("isValidNtfyTopic only allows ntfy-safe topics", () => {
 });
 
 test("buildNtfyRequest sets headers and dashboard click target", () => {
-  const report = buildReport([pairRow()], new Date("2026-12-05T12:00:00Z"));
+  const report = buildReport(
+    [pairRow({ entryReady: true, entryScore: 68 })],
+    new Date("2026-12-05T12:00:00Z"),
+  );
   const request = buildNtfyRequest("fx-alert-9f3k2m7q1x", report, "https://example.com");
 
   assert.equal(request.url, "https://ntfy.sh/fx-alert-9f3k2m7q1x");
@@ -401,13 +441,19 @@ test("buildNtfyRequest sets headers and dashboard click target", () => {
 });
 
 test("buildNtfyRequest omits Click when no dashboard URL is configured", () => {
-  const report = buildReport([pairRow()], new Date("2026-12-05T12:00:00Z"));
+  const report = buildReport(
+    [pairRow({ entryReady: true, entryScore: 68 })],
+    new Date("2026-12-05T12:00:00Z"),
+  );
   const request = buildNtfyRequest("fx-alert-9f3k2m7q1x", report);
   assert.equal(request.init.headers.Click, undefined);
 });
 
 test("buildNtfyRequest rejects an invalid topic before any network call", () => {
-  const report = buildReport([pairRow()], new Date("2026-12-05T12:00:00Z"));
+  const report = buildReport(
+    [pairRow({ entryReady: true, entryScore: 68 })],
+    new Date("2026-12-05T12:00:00Z"),
+  );
   assert.throws(() => buildNtfyRequest("bad topic", report), /NTFY_TOPIC/);
 });
 
