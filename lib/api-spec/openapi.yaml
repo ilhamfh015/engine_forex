@@ -473,6 +473,40 @@ components:
         - confidenceLevel
         - reason
 
+    VolatilityAssessment:
+      type: object
+      description: ATR-based activity read; advisory context, not a trade signal
+      properties:
+        atr:
+          type: number
+          description: Current ATR(14) in price units
+        atrPct:
+          type: number
+          description: ATR as a percentage of the last close
+        atrRatio:
+          type: number
+          description: Current ATR divided by the mean ATR of prior bars (96-bar lookback)
+        regime:
+          type: string
+          enum: [SEPI, NORMAL, AKTIF, EKSTREM]
+      required:
+        - atr
+        - atrPct
+        - atrRatio
+        - regime
+
+    Volatility:
+      type: object
+      description: Market activity per timeframe derived from closed candles
+      properties:
+        h1:
+          $ref: "#/components/schemas/VolatilityAssessment"
+        m15:
+          $ref: "#/components/schemas/VolatilityAssessment"
+      required:
+        - h1
+        - m15
+
     MarketAnalysis:
       type: object
       description: Full market analysis response for a pair
@@ -571,6 +605,8 @@ components:
           description: Risk-aware explanation of the confidence result
         newsRisk:
           $ref: "#/components/schemas/NewsRisk"
+        volatility:
+          $ref: "#/components/schemas/Volatility"
         tradeSetup:
           $ref: "#/components/schemas/TradeSetup"
       required:
@@ -605,6 +641,7 @@ components:
         - tradeAllowed
         - note
         - newsRisk
+        - volatility
         - tradeSetup
 
     AnalysisSnapshot:

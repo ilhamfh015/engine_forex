@@ -16,6 +16,7 @@ import { generateSummary } from "../services/SummaryService.js";
 import { applySetupAdvisory, buildTradeSetup } from "../services/TradeSetupService.js";
 import { getCandles, getClosedCandles } from "../services/TwelveDataService.js";
 import { getNewsRisk } from "../services/NewsService.js";
+import { assessVolatility } from "../services/VolatilityService.js";
 import { recordAnalysisSnapshot } from "../services/AnalysisLedgerService.js";
 import { appendSignalSnapshot, readSignalHistory } from "../services/SignalHistoryService.js";
 import { db, marketAnalysisTable } from "@workspace/db";
@@ -208,6 +209,10 @@ router.get("/analysis/:pair", async (req: Request, res: Response) => {
       note,
       tradeSetup,
       newsRisk,
+      volatility: {
+        h1: assessVolatility(closedH1),
+        m15: assessVolatility(closedM15),
+      },
     });
   } catch (err) {
     req.log.error({ err }, "Error generating analysis");

@@ -150,6 +150,20 @@ export const GetAnalysisResponse = zod.object({
   "previous": zod.string()
 }).describe('Scheduled economic-calendar event relevant to the selected pair'))
 }).describe('Conservative recent-headline risk state; not a market prediction'),
+  "volatility": zod.object({
+  "h1": zod.object({
+  "atr": zod.number().describe('Current ATR(14) in price units'),
+  "atrPct": zod.number().describe('ATR as a percentage of the last close'),
+  "atrRatio": zod.number().describe('Current ATR divided by the mean ATR of prior bars (96-bar lookback)'),
+  "regime": zod.enum(['SEPI', 'NORMAL', 'AKTIF', 'EKSTREM'])
+}).describe('ATR-based activity read; advisory context, not a trade signal'),
+  "m15": zod.object({
+  "atr": zod.number().describe('Current ATR(14) in price units'),
+  "atrPct": zod.number().describe('ATR as a percentage of the last close'),
+  "atrRatio": zod.number().describe('Current ATR divided by the mean ATR of prior bars (96-bar lookback)'),
+  "regime": zod.enum(['SEPI', 'NORMAL', 'AKTIF', 'EKSTREM'])
+}).describe('ATR-based activity read; advisory context, not a trade signal')
+}).describe('Market activity per timeframe derived from closed candles'),
   "tradeSetup": zod.object({
   "direction": zod.enum(['BUY', 'SELL']),
   "status": zod.enum(['READY', 'WAIT', 'CAUTION']),

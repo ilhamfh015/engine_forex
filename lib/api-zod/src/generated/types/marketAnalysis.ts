@@ -18,6 +18,7 @@ import type { MarketSummary } from './marketSummary';
 import type { NewsRisk } from './newsRisk';
 import type { TradeSetup } from './tradeSetup';
 import type { TrendData } from './trendData';
+import type { Volatility } from './volatility';
 
 /**
  * Full market analysis response for a pair
@@ -67,5 +68,6 @@ export interface MarketAnalysis {
   /** Risk-aware explanation of the confidence result */
   note: string;
   newsRisk: NewsRisk;
+  volatility: Volatility;
   tradeSetup: TradeSetup;
 }

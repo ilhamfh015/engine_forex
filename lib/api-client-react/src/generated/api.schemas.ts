@@ -351,6 +351,37 @@ export interface MarketSummary {
   reason: string;
 }
 
+export type VolatilityAssessmentRegime = typeof VolatilityAssessmentRegime[keyof typeof VolatilityAssessmentRegime];
+
+
+export const VolatilityAssessmentRegime = {
+  SEPI: 'SEPI',
+  NORMAL: 'NORMAL',
+  AKTIF: 'AKTIF',
+  EKSTREM: 'EKSTREM',
+} as const;
+
+/**
+ * ATR-based activity read; advisory context, not a trade signal
+ */
+export interface VolatilityAssessment {
+  /** Current ATR(14) in price units */
+  atr: number;
+  /** ATR as a percentage of the last close */
+  atrPct: number;
+  /** Current ATR divided by the mean ATR of prior bars (96-bar lookback) */
+  atrRatio: number;
+  regime: VolatilityAssessmentRegime;
+}
+
+/**
+ * Market activity per timeframe derived from closed candles
+ */
+export interface Volatility {
+  h1: VolatilityAssessment;
+  m15: VolatilityAssessment;
+}
+
 export type MarketAnalysisConfidenceLevel = typeof MarketAnalysisConfidenceLevel[keyof typeof MarketAnalysisConfidenceLevel];
 
 
@@ -454,6 +485,7 @@ export interface MarketAnalysis {
   /** Risk-aware explanation of the confidence result */
   note: string;
   newsRisk: NewsRisk;
+  volatility: Volatility;
   tradeSetup: TradeSetup;
 }
 

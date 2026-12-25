@@ -288,23 +288,30 @@ export function calcRSI(candles: Candle[], period = 14): number {
   return parseFloat((100 - 100 / (1 + rs)).toFixed(2));
 }
 
-/** Average True Range (Wilder's, period 14 default). */
-export function calcATR(candles: Candle[], period = 14): number {
-  if (candles.length < 2) return 0;
-  const trueRanges: number[] = [];
+/**
+ * Wilder's ATR values for every candle after the first (oldest→newest).
+ * Short series use the running mean of the true ranges they have.
+ */
+export function calcATRSeries(candles: Candle[], period = 14): number[] {
+  if (candles.length < 2) return [];
+  const series: number[] = [];
+  let atr = 0;
   for (let i = 1; i < candles.length; i++) {
-    trueRanges.push(Math.max(
+    const tr = Math.max(
       candles[i].high - candles[i].low,
       Math.abs(candles[i].high - candles[i - 1].close),
       Math.abs(candles[i].low - candles[i - 1].close),
-    ));
+    );
+    atr = series.length < period ? (atr * series.length + tr) / (series.length + 1) : (atr * (period - 1) + tr) / period;
+    series.push(atr);
   }
-  const seedLength = Math.min(period, trueRanges.length);
-  let atr = trueRanges.slice(0, seedLength).reduce((sum, value) => sum + value, 0) / seedLength;
-  for (let i = seedLength; i < trueRanges.length; i++) {
-    atr = (atr * (period - 1) + trueRanges[i]) / period;
-  }
-  return atr;
+  return series;
+}
+
+/** Average True Range (Wilder's, period 14 default). */
+export function calcATR(candles: Candle[], period = 14): number {
+  const series = calcATRSeries(candles, period);
+  return series.length > 0 ? series[series.length - 1] : 0;
 }
 
 export interface DMIResult {

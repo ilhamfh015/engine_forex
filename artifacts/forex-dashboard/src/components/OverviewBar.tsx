@@ -1,4 +1,4 @@
-import { ArrowDownRight, ArrowRight, ArrowUpRight, Newspaper } from 'lucide-react';
+import { Activity, ArrowDownRight, ArrowRight, ArrowUpRight, Newspaper } from 'lucide-react';
 import type { MarketAnalysis } from '@workspace/api-client-react';
 import { AnimatedNumber } from '@/components/AnimatedNumber';
 import { scoreTone } from '@/components/ScoreRing';
@@ -9,6 +9,13 @@ interface OverviewBarProps {
   analysis: MarketAnalysis;
   pair: string;
 }
+
+const VOLATILITY_COPY = {
+  SEPI: { label: 'Sepi', className: 'text-muted-foreground', dot: 'bg-muted-foreground' },
+  NORMAL: { label: 'Normal', className: 'text-primary', dot: 'bg-primary' },
+  AKTIF: { label: 'Aktif', className: 'text-amber-500', dot: 'bg-amber-500' },
+  EKSTREM: { label: 'Ekstrem', className: 'text-destructive', dot: 'bg-destructive' },
+} as const;
 
 const NEWS_COPY = {
   CLEAR: { label: 'Aman', className: 'text-primary', dot: 'bg-primary' },
@@ -77,6 +84,7 @@ export function OverviewBar({ analysis, pair }: OverviewBarProps) {
   const now = useNow();
   const tone = scoreTone(analysis.confluenceLevel);
   const news = NEWS_COPY[analysis.newsRisk.status] ?? NEWS_COPY.UNAVAILABLE;
+  const volatility = VOLATILITY_COPY[analysis.volatility.m15.regime] ?? VOLATILITY_COPY.NORMAL;
   const price = analysis.trendM15?.currentPrice ?? analysis.tradeSetup.currentPrice;
   const freshness = candleFreshness(analysis.trendM15.candleTime, now, 15, marketKind(pair));
   const freshnessTone = FRESHNESS_COPY[freshness.state];
@@ -104,7 +112,7 @@ export function OverviewBar({ analysis, pair }: OverviewBarProps) {
       aria-label="Ringkasan pasar"
       data-testid="section-overview"
     >
-      <div className="grid grid-cols-2 gap-px bg-border/40 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-px bg-border/40 lg:grid-cols-5">
         <div className="bg-card/90 p-4">
           <p className="metric-label">Harga · {pair}</p>
           <p className="num mt-2 text-2xl font-bold leading-none text-foreground">
@@ -179,6 +187,23 @@ export function OverviewBar({ analysis, pair }: OverviewBarProps) {
           </div>
           <p className="mt-3 text-[11px] text-muted-foreground">
             Headline {analysis.newsRisk.windowMinutes} menit terakhir
+          </p>
+        </div>
+
+        <div className="col-span-2 bg-card/90 p-4 lg:col-span-1" data-testid="text-volatility">
+          <p className="metric-label flex items-center gap-1.5">
+            <Activity className="h-3.5 w-3.5" aria-hidden="true" />
+            Volatilitas M15
+          </p>
+          <div className="mt-2 flex items-center gap-2">
+            <span className={`inline-flex items-center gap-1.5 text-sm font-bold ${volatility.className}`}>
+              <span className={`h-1.5 w-1.5 rounded-full ${volatility.dot}`} aria-hidden="true" />
+              {volatility.label}
+            </span>
+            <span className="num text-xs text-muted-foreground">{analysis.volatility.m15.atrRatio.toFixed(2)}×</span>
+          </div>
+          <p className="mt-3 text-[11px] text-muted-foreground">
+            ATR {analysis.volatility.m15.atrPct.toFixed(2)}% harga · H1 {VOLATILITY_COPY[analysis.volatility.h1.regime]?.label ?? 'Normal'}
           </p>
         </div>
       </div>

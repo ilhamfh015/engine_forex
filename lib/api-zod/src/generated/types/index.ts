@@ -56,3 +56,6 @@ export * from './trendDataEvidence';
 export * from './trendDataLean';
 export * from './trendDataMarketState';
 export * from './trendDataStrength';
+export * from './volatility';
+export * from './volatilityAssessment';
+export * from './volatilityAssessmentRegime';
